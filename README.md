@@ -1,6 +1,6 @@
 ## Data description
 
-**LCMS .led(?) data files** :
+**LCMS .led data files** :
 * 04APR2022 Run 1 
 * 05APR2022 Run 2 
 * 12APR2022 Run 6 
@@ -8,8 +8,8 @@
 
 **Description**
 * Same X5 diluted samples used for all 4 runs
-* X5 metabolite method used for run 1 and 2
-* X10 metabolite method used for run 6 and 7
+* X5 metabolite method used for run 1 and 2 | X10 metabolite method used for run 6 and 7
+  * since we are using Cira Optimisation compound library, this shouldn't matter
 * Metabolites not detected during optimisation (highlighted red in .xlx) were kept in methods regardless
 
 **Sample name list overview**
