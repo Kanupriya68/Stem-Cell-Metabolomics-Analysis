@@ -9,7 +9,6 @@
 **Description**
 * Same X5 diluted samples used for all 4 runs
 * X5 metabolite method used for run 1 and 2 | X10 metabolite method used for run 6 and 7
-  * since we are using Cira Optimisation compound library, this shouldn't matter
 * Metabolites not detected during optimisation (highlighted red in .xlx) were kept in methods regardless
 
 **Sample name list overview**
@@ -20,6 +19,17 @@ Experiments were done in technical triplicates per run:
 
 so there are 3 counts per Run/differentiation/cell line/time-point
 
+
+**Notes**
+
+In Run7 'X5 MESO R5 RCiB10 D1 new_Worklist CiRA Run 7_13042022_089.mzML' is removed from dataset as it throws error during analysis
+
+
+**General Debugging**
+
+lcms web app -> view chromatogram -> plots do not show -> instantiate 'WindowsPath' on your system
+
+**Dataset**
 ```
 Cell_line -> Diff_process -> Diff_run -> Collection_day -> Dilution
 
