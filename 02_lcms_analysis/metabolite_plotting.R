@@ -51,7 +51,7 @@ f_df <- subset(f_df, select = -c(differentiation_process))
 
 #Create plost for all metabolites
 
-pdf(paste("Cira_metabolites_time_", ".pdf"), 6, 4)
+pdf(file.path(figure_dir, "Cira_metabolites_time_.pdf"), 6, 4)
 
 
 
