@@ -44,6 +44,7 @@ names(opti_library) <- c('metabolite', 'opti_ret_time')
 
 # metabolites that pass QC
 detected_metabolites <- read.csv('C:\\Users\\dwhite\\Code\\cira_lcms_analysis\\data\\detected_metabolites.csv')
+detected_metabolites_vec <- detected_metabolites$metabolite
 
 
 peaks_df <- 
@@ -58,7 +59,7 @@ peaks_df <-
   
   distinct() %>%
   
-  semi_join(detected_metabolites, by=("metabolite")) %>%
+  # semi_join(detected_metabolites, by=("metabolite")) %>%
   
     separate(data_file, into=c("sample_name"), remove=F, sep="_", extra = "warn") %>% 
   
@@ -87,9 +88,9 @@ peaks_df <-
          
          retention_time_deviation = mean_retention_time - exp_ret_time,
 
-         opti_ret_time_deviation = opti_ret_time - exp_ret_time) %>%
+         opti_ret_time_deviation = opti_ret_time - exp_ret_time)
   
-  filter(!sample_name %in% new_Worklist_target)
+  # filter(!sample_name %in% new_Worklist_target)
 
 # metabolites that appear to not be present
 failed_metabolites <- c('Alanyl-glutamine', 'Ascorbic acid', 'Glycyl-glutamine', 'Glutathione')
@@ -99,17 +100,21 @@ large_dt_metabolites <- c('Folic acid', 'Adenine')
 # peaks_df
 
 ```
+This document outlines the initial quality control and metabolite analysis of CiRA LCMS data.
+
 # Quality control checks
 
 ## Water blank 
 
-The normalised peak areas of each metabolite across the blanks is plotted below.
+The normalised peak areas of each metabolite across water blanks is plotted below.
 
-```{r fig.height=22, fig.width=20, fig.cap="Normalised peak areas in all the blank samples."}
+```{r fig.height=22, fig.width=20, fig.cap="Normalised peak areas in all water blank samples."}
 
 peaks_df %>%
   
   filter(is_water_blank) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
 
     # filter(metabolite %in% (sample_df %>% distinct(metabolite) %>% head(3) %>% pull())) %>% 
   ggplot(aes(x=sample_name, y=normalised_peak_area)) + 
@@ -128,13 +133,11 @@ peaks_df %>%
 
 ## Reference standard quality control
 
-metabolite, 2-Isopropylmalic acid, in all samples. 
-Peak areas cluster relatively closely for the majority of samples, with outliers labelled
-
-3 outliers where reference standard not detected
+Peak area of reference standard, 2-Isopropylmalic acid, in all samples. 
+Peak areas cluster relatively closely for the majority of samples, with outliers, such as ECTO R3 QH01 D5, labelled.
 
 
-```{r control,  fig.height=8, fig.width=20, fig.cap="2-Isopropylmalic acid peak areas for each sample, plotted in order of when each sample was run. The colour indicates the sample type."}
+```{r control,  fig.height=8, fig.width=20, fig.cap="Reference standard, 2-Isopropylmalic acid, peak areas for each sample, plotted in order of when each sample was run. The colour indicates the sample type."}
 labelled_samples <- peaks_df %>% 
   
   filter(metabolite == "2-Isopropylmalic acid" & sample_type == "sample" & peak_area > 500000 | 
@@ -142,6 +145,8 @@ labelled_samples <- peaks_df %>%
 
 peaks_df %>%
   filter(metabolite == "2-Isopropylmalic acid") %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
 
   ggplot(aes(x=run_number, y=peak_area, shape=factor(sample_type))) +
 
@@ -164,14 +169,19 @@ peaks_df %>%
 
 ## Retention time heatmaps
 
-```{r, fig.height=12, fig.width=20, fig.cap="Heatmap of retention time deviations for metabolite peaks across all samples. The colours represent the deviation time (in seconds) from the expected retention time."}
+Heat map showing the retention time deviation using the updated method in seconds, for all metabolites passing quality control checks.
+
+```{r, fig.height=12, fig.width=20, fig.cap="Heatmap of retention time deviations for metabolites passing quality control checks. The colours represent the deviation time (in seconds) from the expected retention time."}
 peaks_df %>%
   
   filter(!is_water_blank) %>%
   filter(!is_solvent_blank) %>%
   filter(!is_quality_control) %>%
-  filter(!metabolite %in% failed_metabolites) %>%
-  filter(!metabolite %in% large_dt_metabolites) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+  # removing failed metabolites and metabolites with large dt
+  filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites) %>%
 
   left_join(compound_df %>% select(metabolite, ret_time) %>% rename(exp_ret_time=ret_time) %>% distinct() %>% collect()) %>% 
   
@@ -194,13 +204,51 @@ peaks_df %>%
 
 ```
 
+
+
+Heat map showing the retention time deviation in seconds, for all metabolites failing quality control checks.
+
+
+```{r, fig.height=12, fig.width=20, fig.cap="Heatmap of retention time deviations for metabolites failing quality control checks. The colours represent the deviation time (in seconds) from the expected retention time."}
+peaks_df %>%
+  
+  filter(!is_water_blank) %>%
+  filter(!is_solvent_blank) %>%
+  filter(!is_quality_control) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+  # removing failed metabolites and metabolites with large dt
+  filter(!metabolite %in% detected_metabolites_vec | metabolite %in% failed_metabolites | metabolite %in% large_dt_metabolites) %>%
+
+  left_join(compound_df %>% select(metabolite, ret_time) %>% rename(exp_ret_time=ret_time) %>% distinct() %>% collect()) %>% 
+  
+  mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F), 
+         retention_time_deviation = mean_retention_time - exp_ret_time) %>% 
+  
+  ggplot() +
+  
+  geom_raster(aes(x=sample_name, y=metabolite, fill=retention_time_deviation)) +
+  
+  theme_classic() +
+  
+  scale_fill_viridis("Retention\ntime\ndeviation (s)", option="C") +
+  
+  scale_x_discrete("Sample name", guide=guide_axis(angle=90)) + 
+  
+  scale_y_discrete("Metabolite", limits=rev) + 
+  
+  theme(axis.text.x = element_text(size=8))
+
+```
+
+
 ## Retention time deviation histogram
 
-The below figure shows retention time difference histograms ordered by metabolite, with the CiRA Optimisation method retention time displayed by the blue dashed line. 
+The below figures show retention time difference histograms grouped by metabolite, with the CiRA Optimisation method retention time displayed by the blue dashed line. 
 
-<!-- and the retention time used in fits shown in red. -->
 
-```{r, fig.height=20, fig.width=20, fig.cap="Distribution in deviation of retention times for metabolites. Optimisation method retention time shown in blue dashed vertical line"}
+```{r, fig.height=20, fig.width=20, fig.cap="Distribution of retention time deviation for metabolites passing quality control checks. Optimisation method retention time shown in blue dashed vertical line"}
 
 peaks_df %>%
   
@@ -208,8 +256,12 @@ peaks_df %>%
   filter(!is_quality_control) %>%
   filter(!is_solvent_blank) %>%
   
-  filter(!metabolite %in% failed_metabolites) %>%
-  filter(!metabolite %in% large_dt_metabolites) %>%
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+  filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites) %>%
+  # filter(!metabolite %in% failed_metabolites) %>%
+  # filter(!metabolite %in% large_dt_metabolites) %>%
+  
 
   ggplot() +
   
@@ -233,7 +285,7 @@ peaks_df %>%
 
 ```
 
-```{r, fig.height=3.5, fig.width=20, fig.cap="Distribution in deviation of retention times for metabolites. Optimisation method retention time shown in dashed vertical line. These metabolites have large difference in the expected retention times"}
+```{r, fig.height=20, fig.width=20, fig.cap="Distribution of retention time deviation for metabolites failing quality control checks. Optimisation method retention time shown in blue dashed vertical line"}
 
 peaks_df %>%
   
@@ -241,16 +293,22 @@ peaks_df %>%
   filter(!is_quality_control) %>%
   filter(!is_solvent_blank) %>%
   
-  # display metabolites that had wildly differing expected retention times
-  filter(metabolite %in% large_dt_metabolites) %>%
+  filter(!sample_name %in% new_Worklist_target) %>%
   
+  filter(!metabolite %in% detected_metabolites_vec | metabolite %in% failed_metabolites | metabolite %in% large_dt_metabolites) %>%
+  # filter(!metabolite %in% failed_metabolites) %>%
+  # filter(!metabolite %in% large_dt_metabolites) %>%
+  
+
   ggplot() +
   
   geom_density(aes(x=retention_time_deviation)) +
 
   theme_classic() +
+
+  geom_vline(aes(xintercept=opti_ret_time_deviation), linetype="dashed", color='blue') +
   
-  geom_vline(aes(xintercept=0), linetype="dashed", color='red') +
+  # geom_vline(aes(xintercept=0), linetype="dotted", color='red') +
 
   scale_x_continuous("Retention time deviation (s)") +
   
@@ -264,39 +322,45 @@ peaks_df %>%
 
 ```
 
-```{r, fig.height=3.5, fig.width=20, fig.cap="Distribution in deviation of retention times for metabolites. Optimisation method retention time shown in dashed vertical line. These metabolites appear to be false signals, having large variations in peak areas and retention times between measurements"}
-
-peaks_df %>%
-  
-  filter(!is_water_blank) %>%
-  filter(!is_quality_control) %>%
-  filter(!is_solvent_blank) %>%
-  
-  filter(metabolite %in% failed_metabolites) %>%
-  
-  ggplot() +
-  
-  geom_density(aes(x=retention_time_deviation)) +
-
-  theme_classic() +
-  
-  geom_vline(aes(xintercept=0), linetype="dashed", color='red') +
-
-  scale_x_continuous("Retention time deviation (s)") +
-  
-  scale_colour_viridis(discrete =T) +
-  
-  scale_y_continuous("Density") +
-  
-  facet_wrap(~metabolite, scales="free_y", ncol=4) + 
-  
-  theme(plot.title = element_text(size=20))
-
-```
-
 ## Retention time table
 
-The below table shows a summary of retention time ... Mean retention time, the average peak position of each metabolite; Updated retention time, the set retention time for peak fitting; Optimisation retention time, the original retention time recorded in the CiRA Optimisation method: Difference optimisation(s), the mean difference in seconds between the measured retention time and that recorded in the optimisation method; Difference optimisation (%), as a percentage of the total retention time. When excluding failed metabolites and those deemed to have large differences in the optimisation method (>250s) compared with that observed, the mean difference between observed and original optimisation method retention times is + 10s or 10%.
+The below tables shows a summary of retention time values where: Mean retention time, is the average peak position of each metabolite; Updated retention time, the set retention time for peak fitting; Optimisation retention time, the original retention time recorded in the CiRA Optimisation method: Difference optimisation(s), the mean difference in seconds between the measured retention time and that recorded in the optimisation method; Difference optimisation (%), as a percentage of the total retention time. 
+
+When excluding failed metabolites and those with large differences compared with the optimisation method (>250s), the mean difference between observed and original optimisation method retention times is + 10s or 10%.
+
+```{r, fig.height=3.5, fig.width=20, fig.cap="Does this figure caption appear?"}
+
+mean_retention_time_tbl <-
+  peaks_df %>%
+  filter(!sample_name %in% new_Worklist_target) %>%
+  group_by(metabolite) %>%
+  summarise(mean_retention_time = mean(mean_retention_time, na.rm = TRUE))
+
+exp_retention_time_tbl <-
+  peaks_df %>%
+  filter(!sample_name %in% new_Worklist_target) %>%
+  group_by(metabolite) %>%
+  summarise(exp_ret_time = mean(exp_ret_time, na.rm = TRUE))
+
+
+retention_time_tbl <- mean_retention_time_tbl %>%
+  left_join(exp_retention_time_tbl, by='metabolite') %>%
+  left_join(opti_library, by=("metabolite")) %>%
+
+  mutate(dt = opti_ret_time - mean_retention_time,
+         dt_percentage = ((opti_ret_time / mean_retention_time)-1) * 100)
+
+names(retention_time_tbl) <-  c('metabolite', 'mean retention time', 'updated retention time', 'optimisation retention time', 'difference optimisation(s)', 'difference optimisation(%)')
+
+retention_time_tbl %>%
+  
+  # PASSED
+  filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites) %>%
+  
+  kable(caption="Summary of retention time deviation with respect to original optimsiation run.") %>% 
+  kable_styling()
+```
+Retention time summary of metabolites that failed quality control checks.
 
 ```{r, fig.height=3.5, fig.width=20, fig.cap="Does this figure caption appear?"}
 
@@ -321,31 +385,35 @@ retention_time_tbl <- mean_retention_time_tbl %>%
 names(retention_time_tbl) <-  c('metabolite', 'mean retention time', 'updated retention time', 'optimisation retention time', 'difference optimisation(s)', 'difference optimisation(%)')
 
 retention_time_tbl %>%
+  
+  # FAILED
+  filter(!metabolite %in% detected_metabolites_vec | metabolite %in% failed_metabolites | metabolite %in% large_dt_metabolites) %>%
+  
   kable(caption="Summary of retention time deviation with respect to original optimsiation run.") %>% 
   kable_styling()
 ```
 
 
-<!-- # ```{r} -->
-<!-- # ret_time_offset <- retention_time_tbl %>% -->
-<!-- #   filter(!metabolite %in% failed_metabolites) %>% -->
-<!-- #   filter(!metabolite %in% large_dt_metabolites) %>% -->
-<!-- #   drop_na() %>% -->
-<!-- #   summarise(across(everything(), mean)) %>% -->
-<!-- #   select(dt, dt_percentage) -->
-<!-- # ``` -->
-
-
 # Peak area
 
-Detected metabolites normalised peak area
+Heat map showing the peak area of each metabolite for each sample passing QC checks.
+ENDO samples appear to have higher variation or some periodic variance compared with other diff processes.
 
-```{r, fig.height=12, fig.width=25, fig.cap="Heatmap of normalised peak areas of metabolites across all samples"}
+```{r, fig.height=12, fig.width=25, fig.cap="Heatmap of normalised peak areas of metabolites which PASSED quality control checks."}
 
 peaks_df %>%
   filter(!is_water_blank) %>%
   filter(!is_quality_control) %>%
   filter(!is_solvent_blank) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+    # PASSED
+  filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites) %>%
+  
+  # FAILED
+  # filter(!metabolite %in% detected_metabolites_vec | metabolite %in% failed_metabolites | metabolite %in% large_dt_metabolites) %>%
+  
 
   mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F)) %>% 
   
@@ -366,76 +434,137 @@ peaks_df %>%
 
 ```
 
-<!-- # Dual plots (in progress) -->
+Heat map showing normalised peak area of metabolites failing QC checks.
 
-<!-- ```{r test, fig.wilh=20, fig.height=20, fig.cap="test"} -->
-<!-- peaks_df %>% -->
+```{r, fig.height=12, fig.width=25, fig.cap="Heatmap of normalised peak areas of metabolites which FAILED quality control checks."}
 
-<!--   filter(!is_water_blank) %>% -->
-<!--   filter(!is_quality_control) %>% -->
-<!--   filter(!is_solvent_blank) %>% -->
+peaks_df %>%
+  filter(!is_water_blank) %>%
+  filter(!is_quality_control) %>%
+  filter(!is_solvent_blank) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+  # FAILED QC checks
+  filter(!metabolite %in% detected_metabolites_vec | metabolite %in% failed_metabolites | metabolite %in% large_dt_metabolites) %>%
+  
+  mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F)) %>% 
+  
+  ggplot() +
+  
+  geom_raster(aes(x=sample_name, y=metabolite, fill=normalised_peak_area)) +
+  
+  theme_classic() +
+  
+  scale_fill_viridis("peak\narea", option="C", trans="log10") +
+  
+  scale_x_discrete("Sample name", guide=guide_axis(angle=90)) + 
+  
+  scale_y_discrete("Metabolite", limits=rev) + 
+  
+  theme(axis.text.x = element_text(size=8))
 
-<!--   filter(diff_process!='IPSC') %>% -->
+```
 
-<!--   filter(metabolite=='Arginine'|metabolite=='Hexose (Glucose)') %>% -->
+# Quality control checks
 
-<!--   filter(cell_line=='RCiB10'|cell_line=='CL01') %>% -->
+Metabolites are deemed to have failed initial quality control checks if 90% of sample measurements have low detectability, are below blank level and or low signal to noise.
 
-<!--   # gather(key, value, retention_time_deviation, normalised_peak_area) %>% -->
+The below table shows the number of flags recorded for each metabolite, with the total number of measurements displayed in the final column.
 
-<!--     ggplot(aes(x=day, y=normalised_peak_area, colour=cell_line)) + -->
-
-<!--     # geom_line() + -->
-
-<!--     geom_point() + -->
-
-<!--   theme_classic() + -->
-
-<!--   # scale_x_discrete("Day", guide=guide_axis(angle=90)) + -->
-
-<!--   # scale_x_continuous("Day") + -->
-
-<!--   scale_y_continuous("Normalised peak area") + -->
-
-<!--   # somehow get value of at day 0 (fresh) for each plot (metabolite, cell_line, diff_process) -->
-<!--   # geom_hline(aes(yintercept=2e+6), linetype="dotted") + -->
-
-<!--   facet_wrap(~ metabolite + diff_process, scales='free_y', ncol=1) + -->
-
-<!--   theme(axis.text.x = element_text(size=8)) -->
-
-<!-- ``` -->
-
+The retention time outlier flag has not been used in the quality control checks.
 
 ```{r}
 
-clustering_df <- peaks_df %>%
+qc_summary <- peaks_df %>%
   
-  filter(metabolite != "2-Isopropylmalic acid") %>% 
+  filter(!sample_name %in% new_Worklist_target) %>%
   
-  select(sample_name, metabolite, normalised_peak_area) %>% 
+  filter(sample_type == 'sample') %>%
   
-  distinct() %>% 
+  group_by(metabolite) %>%
+  summarise(
+    total_low_detactability = sum(low_detectability_flag),
+    total_below_blanks = sum(below_blanks_threshold_flag),
+    total_high_noise = sum(high_noise_flag),
+    total_retention_time_outlier = sum(retention_time_outlier_flag),
+    total_measurements = n())
+
+qc_summary
+
+```
+
+# Appendix
+
+Sample names:
+
+'X5 ECTO R3 QH01 D7', 'X5 ECTO R4 QH01 D7', 'X5MESO R3 L01 D4', 'X5 MESO R5 RCiB10 D1'
+
+With associated file names:
+
+'X5 ECTO R3 QH01 D7 new_Worklist CiRA Run 7_13042022_087.lcd', 'X5 ECTO R4 QH01 D7 new_Worklist CiRA Run 7_13042022_090.lcd', 
+'X5 MESO R3 L01 D4 new_Worklist CiRA Run 7_13042022_088.lcd', 'X5 MESO R5 RCiB10 D1 new_Worklist CiRA Run 7_13042022_089.lcd'
+
+Appear to give erroneous results, which can be seen in replotting the heat map of peak area and/or retention time deviation as above, but including the above files.
+Five vertical lines appear, four of which appear to correlate with each other, showing a large deviation from that shown at other measurement runs.
+
+The un-correlated line associated with file name: 'X5 MESO R3 QH01 D3' as may be a failed lcms run.
+
+
+```{r, fig.height=12, fig.width=25, fig.cap="Heatmap of normalised peak areas of metabolites which PASSED quality control checks, files with '..new_worklist..' appear as erroneous vertical lines"}
+
+peaks_df %>%
+  filter(!is_water_blank) %>%
+  filter(!is_quality_control) %>%
+  filter(!is_solvent_blank) %>%
   
-  mutate(normalised_peak_area=replace_na(normalised_peak_area, 0)) %>% 
+  # PASSED
+  filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites) %>%
+
+  mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F)) %>% 
   
-  pivot_wider(
-    id_cols = c(sample_name),
-    
-    names_from = metabolite,
-    
-    values_from = normalised_peak_area,
-    
-    values_fn = mean,
-    
-    values_fill = 0
-  ) %>% 
+  ggplot() +
   
-  column_to_rownames(var="sample_name") %>% 
+  geom_raster(aes(x=sample_name, y=metabolite, fill=normalised_peak_area)) +
   
-  select_if(colSums(.) != 0) %>% 
+  theme_classic() +
   
-  as.matrix()
+  scale_fill_viridis("peak\narea", option="C", trans="log10") +
+  
+  scale_x_discrete("Sample name", guide=guide_axis(angle=90)) + 
+  
+  scale_y_discrete("Metabolite", limits=rev) + 
+  
+  theme(axis.text.x = element_text(size=8))
+
+# peaks_df %>%
+#   
+#   filter(!is_water_blank) %>%
+#   filter(!is_solvent_blank) %>%
+#   filter(!is_quality_control) %>%
+#   
+#   # removing failed metabolites and metabolites with large dt
+#   filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites & metabolite!= 'N-Acetylaspartic acid' & metabolite != 'Deoxycytidine' & metabolite !='Cystathionine') %>%
+# 
+#   left_join(compound_df %>% select(metabolite, ret_time) %>% rename(exp_ret_time=ret_time) %>% distinct() %>% collect()) %>% 
+#   
+#   mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F), 
+#          retention_time_deviation = mean_retention_time - exp_ret_time) %>% 
+#   
+#   ggplot() +
+#   
+#   geom_raster(aes(x=sample_name, y=metabolite, fill=retention_time_deviation)) +
+#   
+#   theme_classic() +
+#   
+#   scale_fill_viridis("Retention\ntime\ndeviation (s)", option="C") +
+#   
+#   scale_x_discrete("Sample name", guide=guide_axis(angle=90)) + 
+#   
+#   scale_y_discrete("Metabolite", limits=rev) + 
+#   
+#   theme(axis.text.x = element_text(size=8))
+
 
 ```
 
