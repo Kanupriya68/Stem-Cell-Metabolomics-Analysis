@@ -12,113 +12,98 @@ library(RColorBrewer)
 
 data_dir <- "data"
 figure_dir <- "figures"
-if(!dir.exists(figure_dir)){
+if (!dir.exists(figure_dir)) {
   dir.create(figure_dir)
 }
 
 source("02_lcms_analysis/metabolite_base.R")
 
-
-#Import sample df from metabolite_base and filter 
-sample_df <- filter_failing_metabolites(sample_df, threshold_ret_time = 30,
-                                        threshold_ret_time_variance = 10000, 
-                                        signal_threshold=0.5)
+excluded_lcds <-
+  c(
+    "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
+    "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
+    "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
+    "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd" # missing 2-iso?
+  )
+#Import sample df from metabolite_base and filter
+sample_df <-
+  filter_failing_metabolites(
+    sample_df,
+    threshold_ret_time = 120,
+    threshold_ret_time_variance = 10,
+    signal_threshold = 0.5
+  ) %>%
+  ungroup() %>%
+  mutate(cell_line = str_trim(cell_line)) %>%
+  filter(!(data_file %in% excluded_lcds))
 
 #Group sample df
 grouped_df <- sample_df %>%
+  filter(differentiation_process != "Pluri") %>%
   group_by(metabolite,
            experiment_id,
            day,
            differentiation_process,
            cell_line) %>%
-  summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area)) 
+  summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area)) %>%
+  mutate(cell_line = factor(
+    cell_line,
+    levels = c("RCiB10", "L01", "CL01", "QH01", "Fresh Media")
+  )) %>%
+  ungroup()
 
 
 
 #Filter grouped df and create final df for plotting
-s_df <- grouped_df %>% filter(metabolite != "2-Isopropylmalic acid")%>%
-  filter(cell_line != "Fresh Media")%>%
-  mutate(cell_line = fct_reorder(cell_line, finalised_normalised_peak_area))
+s_df <- grouped_df %>%
+  filter(metabolite != "2-Isopropylmalic acid") %>%
+  filter(cell_line != "Fresh Media")
 
 
 #Create fresh media dataframe
-f_df <- grouped_df %>% filter(metabolite != "2-Isopropylmalic acid")%>%
-  filter(cell_line == "Fresh Media")%>%
-  mutate(cell_line = fct_reorder(cell_line, finalised_normalised_peak_area))
-
-f_df <- subset(f_df, select = -c(differentiation_process))
-
+f_df <-
+  grouped_df %>% filter(metabolite != "2-Isopropylmalic acid") %>%
+  filter(cell_line == "Fresh Media", differentiation_process != "Pluri")
 
 #Create plost for all metabolites
 
-pdf(file.path(figure_dir, "Cira_metabolites_time_.pdf"), 6, 4)
+pdf(file.path(figure_dir, "CiRA_metabolites_day_individual.pdf"),
+    6,
+    4)
 
-
-
-for(m in unique(s_df$metabolite)){
-  s_df %>% 
-    filter(metabolite == m) %>% 
-    ggplot(aes(x=day, y=finalised_normalised_peak_area)) + 
-    geom_line(aes(colour=cell_line, linetype=cell_line, group=interaction(cell_line))) + 
-    facet_grid(.~differentiation_process)+
-    geom_point(aes(x=day,y=finalised_normalised_peak_area, colour=cell_line))+
-    geom_hline(data=f_df %>% 
-                 filter(metabolite == m),
-               aes(colour=cell_line, 
-                   linetype =cell_line,
-                   yintercept=finalised_normalised_peak_area)) + 
-    scale_x_continuous("Day") + 
-    scale_y_continuous("Normalised peak area") + 
-    scale_colour_brewer("Cell lines", type = "qual", palette=2) + 
-    scale_linetype_discrete("Cell lines")+
-    scale_fill_discrete(breaks=c('CL01', 'L01', 'QH01','RCiB10','Fresh Media'))+
-    theme_classic() + ggtitle(m) -> p
+for (m in unique(s_df$metabolite)) {
+  p <-
+    plot_metabolite(
+      m,
+      grouped_df = s_df,
+      sample_df = sample_df ,
+      fresh_media_df = f_df
+    )
   print(p)
 }
 dev.off()
 
 #Filter metabolites which passed the QC checks
 
-QC_passed_metabolites <- read.csv("C:/Users/kpandey/OneDrive - Cell and Gene Therapy Catapult/Documents/LCMS/output_files/detected_metabolites.csv")
+qc_passed_metabolites <-
+  read.csv(file.path("data", "detected_metabolites.csv"))
 
-QC_s_df <- s_df %>% filter(metabolite %in% QC_passed_metabolites$metabolite)
+qc_s_df <-
+  s_df %>% filter(metabolite %in% qc_passed_metabolites$metabolite)
 
 #Create plots for all metabolites which passed the QC check
-pdf(paste("Cira_metabolites_QCfiltered_time_", ".pdf"), 6, 4)
+pdf(file.path(figure_dir, "CiRA_metabolites_day_individual_pass_only.pdf"),
+    6,
+    4)
 
-for(m in unique(QC_s_df$metabolite)){
-  QC_s_df %>% 
-    filter(metabolite == m) %>% 
-    ggplot(aes(x=day, y=finalised_normalised_peak_area)) + 
-    geom_line(aes(colour=cell_line, linetype=cell_line, group=interaction(cell_line))) + 
-    facet_grid(.~differentiation_process)+
-    geom_point(aes(x=day,y=finalised_normalised_peak_area, colour=cell_line))+
-    geom_hline(data=f_df %>% 
-                 filter(metabolite == m),
-               aes(colour=cell_line, 
-                   linetype =cell_line,
-                   yintercept=finalised_normalised_peak_area)) + 
-    scale_x_continuous("Day") + 
-    scale_y_continuous("Normalised peak area") + 
-    scale_colour_brewer("Cell lines", type = "qual", palette=2) + 
-    scale_linetype_discrete("Cell lines")+
-    scale_fill_discrete(breaks=c('CL01', 'L01', 'QH01','RCiB10','Fresh Media'))+
-    theme_classic() + ggtitle(m) -> p
+for (m in unique(qc_s_df$metabolite)) {
+  p <-
+    plot_metabolite(
+      m,
+      grouped_df = qc_s_df,
+      sample_df = sample_df ,
+      fresh_media_df = f_df
+    )
   print(p)
 }
 dev.off()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
