@@ -119,5 +119,4 @@ plot_metabolite <- function(m, sample_df, grouped_df, fresh_media_df){
     ) +
     scale_linetype_discrete(NULL, breaks = c('CL01', 'L01', 'QH01', 'RCiB10', 'Fresh Media')) +
     theme_classic() + ggtitle(m) -> p
-  print(p)
 }
