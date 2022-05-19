@@ -36,7 +36,7 @@ sample_df <- peaks_df %>%
       str_detect(sample_name, regex("FRESH")),"Fresh Media",
       str_extract(sample_name, regex("X[0-9]"))
     ),
-    differenciation_process = ifelse(str_detect(sample_name, regex("FRESH")),"Fresh Media",
+    differentiation_process = ifelse(str_detect(sample_name, regex("FRESH")),"Fresh Media",
                                      str_extract(sample_name,regex("[E-M][A-Z][A-Z][A-Z]"))
     ),
     cell_line = ifelse(str_detect(sample_name, regex("FRESH")),"Fresh Media",

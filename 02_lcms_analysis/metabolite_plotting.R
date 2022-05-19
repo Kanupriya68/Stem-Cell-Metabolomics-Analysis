@@ -16,7 +16,7 @@ if(!dir.exists(figure_dir)){
   dir.create(figure_dir)
 }
 
-#source("01_metabolite_analysis/metabolite_base.R")
+source("02_lcms_analysis/metabolite_base.R")
 
 
 #Import sample df from metabolite_base and filter 
@@ -26,11 +26,12 @@ sample_df <- filter_failing_metabolites(sample_df, threshold_ret_time = 30,
 
 #Group sample df
 grouped_df <- sample_df %>%
-  group_by(metabolite, experiment_id, day, differenciation_process, cell_line)%>% 
+  group_by(metabolite,
+           experiment_id,
+           day,
+           differentiation_process,
+           cell_line) %>%
   summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area)) 
-
-
-grouped_df <- grouped_df %>% summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area))
 
 
 
@@ -45,7 +46,7 @@ f_df <- grouped_df %>% filter(metabolite != "2-Isopropylmalic acid")%>%
   filter(cell_line == "Fresh Media")%>%
   mutate(cell_line = fct_reorder(cell_line, finalised_normalised_peak_area))
 
-f_df <- subset(f_df, select = -c(differenciation_process))
+f_df <- subset(f_df, select = -c(differentiation_process))
 
 
 #Create plost for all metabolites
@@ -59,7 +60,7 @@ for(m in unique(s_df$metabolite)){
     filter(metabolite == m) %>% 
     ggplot(aes(x=day, y=finalised_normalised_peak_area)) + 
     geom_line(aes(colour=cell_line, linetype=cell_line, group=interaction(cell_line))) + 
-    facet_grid(.~differenciation_process)+
+    facet_grid(.~differentiation_process)+
     geom_point(aes(x=day,y=finalised_normalised_peak_area, colour=cell_line))+
     geom_hline(data=f_df %>% 
                  filter(metabolite == m),
@@ -90,7 +91,7 @@ for(m in unique(QC_s_df$metabolite)){
     filter(metabolite == m) %>% 
     ggplot(aes(x=day, y=finalised_normalised_peak_area)) + 
     geom_line(aes(colour=cell_line, linetype=cell_line, group=interaction(cell_line))) + 
-    facet_grid(.~differenciation_process)+
+    facet_grid(.~differentiation_process)+
     geom_point(aes(x=day,y=finalised_normalised_peak_area, colour=cell_line))+
     geom_hline(data=f_df %>% 
                  filter(metabolite == m),
