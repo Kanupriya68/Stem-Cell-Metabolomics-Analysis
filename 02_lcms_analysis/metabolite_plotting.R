@@ -230,6 +230,9 @@ u_layout %>% left_join(sample_df)%>%
   #scale_colour_brewer("day", type="", palette=2)+
   scale_color_viridis_c("day")+
   scale_shape("Cell line") +
+  labs(x = "UMAP1",
+       y = "UMAP2",
+       subtitle="UMAP plot") +
   facet_wrap(~differenciation_process,ncol = 2)+
   theme(panel.border = element_rect(colour = "black", fill = NA),
         aspect.ratio=1.0)
@@ -243,15 +246,16 @@ pdf(paste("cira_metabolites_UMAP_", ".pdf"), 8, 8)
 
 u_layout %>% left_join(sample_df) %>%
   mutate(day = ifelse(is.na(day),0,day)) %>%
-  ggplot(aes(x=UMAP1, y=UMAP2, colour=cell_line, shape=cell_line))  +
+  ggplot(aes(x=UMAP1, y=UMAP2, colour=day, shape=cell_line))  +
   geom_point() +
   theme_classic() +
-  scale_colour_brewer("Cell line", type="qual", palette=2)+
+  #scale_colour_brewer("Cell line", type="qual", palette=2)+
   scale_shape("Cell line") +
-  facet_grid(day~differenciation_process) +
+  scale_color_viridis_c("day")+
+  facet_grid(cell_line~differenciation_process) +
   labs(x = "UMAP1",
        y = "UMAP2",
-       subtitle="UMAP plot (Finalised Normalised Geometric mean)") +
+       subtitle="UMAP plot (Each cell line and differentiation process wise)") +
   theme(panel.border = element_rect(colour = "black", fill = NA),
         aspect.ratio=1.0)
 
