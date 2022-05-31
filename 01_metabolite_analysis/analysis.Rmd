@@ -1,0 +1,935 @@
+---
+title: "CiRA Metabolite Analysis"
+output: bookdown::html_document2
+---
+
+```{r setup, include=FALSE, echo=F}
+knitr::opts_chunk$set(echo = F, warning = F, message = F)
+library(tidyverse)
+library(readxl)
+library(viridis)
+library(pheatmap)
+library(dbplyr)
+library(RPostgres)
+library(RColorBrewer)
+library(keyring)
+library(ggrepel)
+library(kableExtra)
+
+con <- DBI::dbConnect(RPostgres::Postgres(), 
+                      host = (key_get("aws", "database_address") %>% str_split(":"))[[1]][1],
+                      user = key_get("aws", "database_user"),
+                      port=(key_get("aws", "database_address") %>% str_split(":|/"))[[1]][2],
+                      dbname=(key_get("aws", "database_address") %>% str_split(":|/"))[[1]][3],
+                      password = key_get("aws", key_get("aws", "database_user")))
+```
+
+
+```{r}
+
+# Faulty files
+new_Worklist_target <- c("ECTO R3 QH01 D7", "ECTO R4 QH01 D7", "MESO R3 L01 D4", "MESO R5 RCiB10 D1", "MESO R3 QH01 D3")
+
+# latest compound_library
+compound_df <- tbl(con, "lcms_compound_library") %>%
+
+  filter(compound_library=="CiRA Main" | compound_library=="CiRA Main 10X") %>%
+  
+  distinct()
+
+# original compound_library
+opti_library <- read.csv('C:\\Users\\dwhite\\Code\\cira_lcms_analysis\\data\\cira_opti_compound_library.csv') %>% select(Metabolite, Ret.Time) %>% distinct()
+
+names(opti_library) <- c('metabolite', 'opti_ret_time')
+
+
+# metabolites that pass QC
+detected_metabolites <- read.csv('C:\\Users\\dwhite\\Code\\cira_lcms_analysis\\data\\detected_metabolites.csv')
+detected_metabolites_vec <- detected_metabolites$metabolite
+
+
+peaks_df <- 
+  
+  tbl(con, "lcms_experiment_results") %>% 
+  
+  left_join(tbl(con, "lcms_experiment_setup")) %>%
+  
+    filter(lcms_experiment_id == "CiRA-Run1" | lcms_experiment_id == "CiRA-Run2" | lcms_experiment_id == "CiRA-Run6" | lcms_experiment_id == "CiRA-Run7") %>%
+
+  collect() %>%  
+  
+  distinct() %>%
+  
+  # semi_join(detected_metabolites, by=("metabolite")) %>%
+  
+    separate(data_file, into=c("sample_name"), remove=F, sep="_", extra = "warn") %>% 
+  
+  mutate(
+          sample_name=str_trim(str_remove(sample_name, 'X5')),
+
+         is_water_blank = str_detect(sample_name, "WB"),
+         
+         is_solvent_blank = str_detect(sample_name, "SB"),
+         
+         is_quality_control = str_detect(sample_name, "QC"),
+         
+         day=replace_na(as.numeric(str_replace(str_extract(sample_name, regex("D[0-9]")), "D", "")), 0),
+         
+         cell_line = str_trim(replace_na(str_extract(sample_name, ' RCiB10 | CL01 | L01 | QH01'), "Fresh media")),
+         
+         diff_process = replace_na(str_trim(str_extract(sample_name, regex("^(\\w+)\\s"))), 'X5')) %>%
+
+  distinct() %>%
+  
+  left_join(opti_library %>% select(metabolite, opti_ret_time) %>% distinct(), by=("metabolite")) %>% distinct() %>% collect() %>%
+  
+  left_join(compound_df %>% select(metabolite, ret_time) %>% rename(exp_ret_time = ret_time) %>% distinct() %>% collect()) %>% 
+  
+  mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F), 
+         
+         retention_time_deviation = mean_retention_time - exp_ret_time,
+
+         opti_ret_time_deviation = opti_ret_time - exp_ret_time)
+  
+  # filter(!sample_name %in% new_Worklist_target)
+
+# metabolites that appear to not be present
+failed_metabolites <- c('Alanyl-glutamine', 'Ascorbic acid', 'Glycyl-glutamine', 'Glutathione')
+# metabolites that had wildly differing expected retention times
+large_dt_metabolites <- c('Folic acid', 'Adenine')
+```
+
+This document outlines the initial quality control and metabolite analysis of CiRA LCMS data.
+
+# Quality control checks
+
+## Water blank 
+
+The normalised peak areas of each metabolite across water blanks is plotted below.
+
+```{r fig.height=22, fig.width=20, fig.cap="Normalised peak areas in all water blank samples."}
+
+peaks_df %>%
+  
+  filter(is_water_blank) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+
+    # filter(metabolite %in% (sample_df %>% distinct(metabolite) %>% head(3) %>% pull())) %>% 
+  ggplot(aes(x=sample_name, y=normalised_peak_area)) + 
+  
+  geom_bar(stat="identity", position = position_dodge(preserve="single")) + 
+  
+  scale_x_discrete("Sample", guide = guide_axis(angle=75)) + 
+  
+  scale_y_continuous("Normalised peak area") + 
+  
+  facet_wrap(~metabolite, ncol=4, scales="free_y") + 
+  
+  theme_classic()
+
+```
+
+## Reference standard quality control
+
+Peak area of reference standard, 2-Isopropylmalic acid, in all samples. 
+Peak areas cluster relatively closely for the majority of samples, with outliers, such as ECTO R3 QH01 D5, labelled.
+
+
+```{r control,  fig.height=8, fig.width=20, fig.cap="Reference standard, 2-Isopropylmalic acid, peak areas for each sample, plotted in order of when each sample was run. The colour indicates the sample type."}
+labelled_samples <- peaks_df %>% 
+  
+  filter(metabolite == "2-Isopropylmalic acid" & sample_type == "sample" & peak_area > 500000 | 
+           metabolite == "2-Isopropylmalic acid" & sample_type == "QC" & peak_area < 160000)
+
+peaks_df %>%
+  filter(metabolite == "2-Isopropylmalic acid") %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+
+  ggplot(aes(x=run_number, y=peak_area, shape=factor(sample_type))) +
+
+  geom_point(aes(colour=factor(sample_type)), size=8) +
+
+  geom_label_repel(data=labelled_samples, aes(label=sample_name))  +
+
+  scale_shape_manual(values=c(15, 18, 17, 16)) +
+
+  scale_color_manual(values=c('#6de37d','#de6f6f', '#3498eb', '#de7cc5'))+
+
+  theme_classic() +
+  xlab("Run number") +
+  ylab("Peak area")
+  # coord_cartesian(ylim=c(0, 500000))
+  
+```
+
+# Retention time summary
+
+## Retention time heatmaps
+
+Heat map showing the retention time deviation using the updated method in seconds, for all metabolites passing quality control checks.
+
+```{r, fig.height=12, fig.width=20, fig.cap="Heatmap of retention time deviations for metabolites passing quality control checks. The colours represent the deviation time (in seconds) from the expected retention time."}
+peaks_df %>%
+  
+  filter(!is_water_blank) %>%
+  filter(!is_solvent_blank) %>%
+  filter(!is_quality_control) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+  # removing failed metabolites and metabolites with large dt
+  filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites) %>%
+
+  left_join(compound_df %>% select(metabolite, ret_time) %>% rename(exp_ret_time=ret_time) %>% distinct() %>% collect()) %>% 
+  
+  mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F), 
+         retention_time_deviation = mean_retention_time - exp_ret_time) %>% 
+  
+  ggplot() +
+  
+  geom_raster(aes(x=sample_name, y=metabolite, fill=retention_time_deviation)) +
+  
+  theme_classic() +
+  
+  scale_fill_viridis("Retention\ntime\ndeviation (s)", option="C") +
+  
+  scale_x_discrete("Sample name", guide=guide_axis(angle=90)) + 
+  
+  scale_y_discrete("Metabolite", limits=rev) + 
+  
+  theme(axis.text.x = element_text(size=8))
+
+```
+
+
+
+Heat map showing the retention time deviation in seconds, for all metabolites failing quality control checks.
+
+
+```{r, fig.height=12, fig.width=20, fig.cap="Heatmap of retention time deviations for metabolites failing quality control checks. The colours represent the deviation time (in seconds) from the expected retention time."}
+peaks_df %>%
+  
+  filter(!is_water_blank) %>%
+  filter(!is_solvent_blank) %>%
+  filter(!is_quality_control) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+  # removing failed metabolites and metabolites with large dt
+  filter(!metabolite %in% detected_metabolites_vec | metabolite %in% failed_metabolites | metabolite %in% large_dt_metabolites) %>%
+
+  left_join(compound_df %>% select(metabolite, ret_time) %>% rename(exp_ret_time=ret_time) %>% distinct() %>% collect()) %>% 
+  
+  mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F), 
+         retention_time_deviation = mean_retention_time - exp_ret_time) %>% 
+  
+  ggplot() +
+  
+  geom_raster(aes(x=sample_name, y=metabolite, fill=retention_time_deviation)) +
+  
+  theme_classic() +
+  
+  scale_fill_viridis("Retention\ntime\ndeviation (s)", option="C") +
+  
+  scale_x_discrete("Sample name", guide=guide_axis(angle=90)) + 
+  
+  scale_y_discrete("Metabolite", limits=rev) + 
+  
+  theme(axis.text.x = element_text(size=8))
+
+```
+
+
+## Retention time deviation histogram
+
+The below figures show retention time difference histograms grouped by metabolite, with the CiRA Optimisation method retention time displayed by the blue dashed line. 
+
+
+```{r, fig.height=20, fig.width=20, fig.cap="Distribution of retention time deviation for metabolites passing quality control checks. Optimisation method retention time shown in blue dashed vertical line"}
+
+peaks_df %>%
+  
+  filter(!is_water_blank) %>%
+  filter(!is_quality_control) %>%
+  filter(!is_solvent_blank) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+  filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites) %>%
+  # filter(!metabolite %in% failed_metabolites) %>%
+  # filter(!metabolite %in% large_dt_metabolites) %>%
+  
+
+  ggplot() +
+  
+  geom_density(aes(x=retention_time_deviation)) +
+
+  theme_classic() +
+
+  geom_vline(aes(xintercept=opti_ret_time_deviation), linetype="dashed", color='blue') +
+  
+  # geom_vline(aes(xintercept=0), linetype="dotted", color='red') +
+
+  scale_x_continuous("Retention time deviation (s)") +
+  
+  scale_colour_viridis(discrete =T) +
+  
+  scale_y_continuous("Density") +
+  
+  facet_wrap(~metabolite, scales="free_y", ncol=3) + 
+  
+  theme(plot.title = element_text(size=20))
+
+```
+
+```{r, fig.height=20, fig.width=20, fig.cap="Distribution of retention time deviation for metabolites failing quality control checks. Optimisation method retention time shown in blue dashed vertical line"}
+
+peaks_df %>%
+  
+  filter(!is_water_blank) %>%
+  filter(!is_quality_control) %>%
+  filter(!is_solvent_blank) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+  filter(!metabolite %in% detected_metabolites_vec | metabolite %in% failed_metabolites | metabolite %in% large_dt_metabolites) %>%
+  # filter(!metabolite %in% failed_metabolites) %>%
+  # filter(!metabolite %in% large_dt_metabolites) %>%
+  
+
+  ggplot() +
+  
+  geom_density(aes(x=retention_time_deviation)) +
+
+  theme_classic() +
+
+  geom_vline(aes(xintercept=opti_ret_time_deviation), linetype="dashed", color='blue') +
+  
+  # geom_vline(aes(xintercept=0), linetype="dotted", color='red') +
+
+  scale_x_continuous("Retention time deviation (s)") +
+  
+  scale_colour_viridis(discrete =T) +
+  
+  scale_y_continuous("Density") +
+  
+  facet_wrap(~metabolite, scales="free_y", ncol=3) + 
+  
+  theme(plot.title = element_text(size=20))
+
+```
+
+## Retention time table
+
+The below tables shows a summary of retention time values where: Mean retention time, is the average peak position of each metabolite; Updated retention time, the set retention time for peak fitting; Optimisation retention time, the original retention time recorded in the CiRA Optimisation method: Difference optimisation(s), the mean difference in seconds between the measured retention time and that recorded in the optimisation method; Difference optimisation (%), as a percentage of the total retention time. 
+
+When excluding failed metabolites and those with large differences compared with the optimisation method (>250s), the mean difference between observed and original optimisation method retention times is + 10s or 10%.
+
+```{r, fig.height=3.5, fig.width=20, fig.cap="Does this figure caption appear?"}
+
+mean_retention_time_tbl <-
+  peaks_df %>%
+  filter(!sample_name %in% new_Worklist_target) %>%
+  group_by(metabolite) %>%
+  summarise(mean_retention_time = mean(mean_retention_time, na.rm = TRUE))
+
+exp_retention_time_tbl <-
+  peaks_df %>%
+  filter(!sample_name %in% new_Worklist_target) %>%
+  group_by(metabolite) %>%
+  summarise(exp_ret_time = mean(exp_ret_time, na.rm = TRUE))
+
+
+retention_time_tbl <- mean_retention_time_tbl %>%
+  left_join(exp_retention_time_tbl, by='metabolite') %>%
+  left_join(opti_library, by=("metabolite")) %>%
+
+  mutate(dt = opti_ret_time - mean_retention_time,
+         dt_percentage = ((opti_ret_time / mean_retention_time)-1) * 100)
+
+names(retention_time_tbl) <-  c('metabolite', 'mean retention time', 'updated retention time', 'optimisation retention time', 'difference optimisation(s)', 'difference optimisation(%)')
+
+retention_time_tbl %>%
+  
+  # PASSED
+  filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites) %>%
+  
+  kable(caption="Summary of retention time deviation with respect to original optimsiation run.") %>% 
+  kable_styling()
+```
+Retention time summary of metabolites that failed quality control checks.
+
+```{r, fig.height=3.5, fig.width=20, fig.cap="Does this figure caption appear?"}
+
+mean_retention_time_tbl <-
+  peaks_df %>%
+  group_by(metabolite) %>%
+  summarise(mean_retention_time = mean(mean_retention_time, na.rm = TRUE))
+
+exp_retention_time_tbl <-
+  peaks_df %>%
+  group_by(metabolite) %>%
+  summarise(exp_ret_time = mean(exp_ret_time, na.rm = TRUE))
+
+
+retention_time_tbl <- mean_retention_time_tbl %>%
+  left_join(exp_retention_time_tbl, by='metabolite') %>%
+  left_join(opti_library, by=("metabolite")) %>%
+
+  mutate(dt = opti_ret_time - mean_retention_time,
+         dt_percentage = ((opti_ret_time / mean_retention_time)-1) * 100)
+
+names(retention_time_tbl) <-  c('metabolite', 'mean retention time', 'updated retention time', 'optimisation retention time', 'difference optimisation(s)', 'difference optimisation(%)')
+
+retention_time_tbl %>%
+  
+  # FAILED
+  filter(!metabolite %in% detected_metabolites_vec | metabolite %in% failed_metabolites | metabolite %in% large_dt_metabolites) %>%
+  
+  kable(caption="Summary of retention time deviation with respect to original optimsiation run.") %>% 
+  kable_styling()
+```
+
+
+# Peak area
+
+Heat map showing the peak area of each metabolite for each sample passing QC checks.
+ENDO samples appear to have higher variation or some periodic variance compared with other diff processes.
+
+```{r, fig.height=12, fig.width=25, fig.cap="Heatmap of normalised peak areas of metabolites which PASSED quality control checks."}
+
+peaks_df %>%
+  filter(!is_water_blank) %>%
+  filter(!is_quality_control) %>%
+  filter(!is_solvent_blank) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+    # PASSED
+  filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites) %>%
+  
+  # FAILED
+  # filter(!metabolite %in% detected_metabolites_vec | metabolite %in% failed_metabolites | metabolite %in% large_dt_metabolites) %>%
+  
+
+  mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F)) %>% 
+  
+  ggplot() +
+  
+  geom_raster(aes(x=sample_name, y=metabolite, fill=normalised_peak_area)) +
+  
+  theme_classic() +
+  
+  scale_fill_viridis("peak\narea", option="C", trans="log10") +
+  
+  scale_x_discrete("Sample name", guide=guide_axis(angle=90)) + 
+  
+  scale_y_discrete("Metabolite", limits=rev) + 
+  
+  theme(axis.text.x = element_text(size=8))
+
+
+```
+
+Heat map showing normalised peak area of metabolites failing QC checks.
+
+```{r, fig.height=12, fig.width=25, fig.cap="Heatmap of normalised peak areas of metabolites which FAILED quality control checks."}
+
+peaks_df %>%
+  filter(!is_water_blank) %>%
+  filter(!is_quality_control) %>%
+  filter(!is_solvent_blank) %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+  # FAILED QC checks
+  filter(!metabolite %in% detected_metabolites_vec | metabolite %in% failed_metabolites | metabolite %in% large_dt_metabolites) %>%
+  
+  mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F)) %>% 
+  
+  ggplot() +
+  
+  geom_raster(aes(x=sample_name, y=metabolite, fill=normalised_peak_area)) +
+  
+  theme_classic() +
+  
+  scale_fill_viridis("peak\narea", option="C", trans="log10") +
+  
+  scale_x_discrete("Sample name", guide=guide_axis(angle=90)) + 
+  
+  scale_y_discrete("Metabolite", limits=rev) + 
+  
+  theme(axis.text.x = element_text(size=8))
+
+```
+
+# Quality control checks
+
+Metabolites are deemed to have failed initial quality control checks if 90% of sample measurements have low detectability, are below blank level and or low signal to noise.
+
+The below table shows the number of flags recorded for each metabolite, with the total number of measurements displayed in the final column.
+
+The retention time outlier flag has not been used in the quality control checks.
+
+```{r}
+
+qc_summary <- peaks_df %>%
+  
+  filter(!sample_name %in% new_Worklist_target) %>%
+  
+  filter(sample_type == 'sample') %>%
+  
+  group_by(metabolite) %>%
+  summarise(
+    total_low_detactability = sum(low_detectability_flag),
+    total_below_blanks = sum(below_blanks_threshold_flag),
+    total_high_noise = sum(high_noise_flag),
+    total_retention_time_outlier = sum(retention_time_outlier_flag),
+    total_measurements = n(), 
+    passed = metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites)
+
+qc_summary %>%
+  distinct() %>%
+  kable(caption="Full list of metabolites with statistics on quality control flags, the total number of measurements is given in the final column.") %>%
+  kable_styling()
+
+```
+
+# Appendix
+
+## Data file issues
+
+Sample names:
+
+'X5 ECTO R3 QH01 D7', 'X5 ECTO R4 QH01 D7', 'X5MESO R3 L01 D4', 'X5 MESO R5 RCiB10 D1'
+
+With associated file names:
+
+'X5 ECTO R3 QH01 D7 new_Worklist CiRA Run 7_13042022_087.lcd', 'X5 ECTO R4 QH01 D7 new_Worklist CiRA Run 7_13042022_090.lcd', 
+'X5 MESO R3 L01 D4 new_Worklist CiRA Run 7_13042022_088.lcd', 'X5 MESO R5 RCiB10 D1 new_Worklist CiRA Run 7_13042022_089.lcd'
+
+Appear to give erroneous results, which can be seen in replotting the heat map of peak area and/or retention time deviation as above, but including the above files.
+Five vertical lines appear, four of which appear to correlate with each other, showing a large deviation from that shown at other measurement runs.
+
+The cause of the un-correlated line associated with file name: 'X5 MESO R3 QH01 D3' is unclear, however only some of the metabolite appear to have erroneous results. 
+The erroneous portion originates from the data file: 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd' which contains metabolites measured in the X10 method.
+
+
+### if we the mean reference standard value across all samples for the erronous file: 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd'
+
+Reference standard peak are of erroneous file: 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd'
+```{r}
+peaks_df %>%
+  filter(data_file == 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd' & metabolite =='2-Isopropylmalic acid') %>%
+  select(peak_area)
+```
+
+Reference standard peak area of all other files:
+```{r}
+peaks_df %>%
+  filter(data_file != 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd' & metabolite =='2-Isopropylmalic acid') %>%
+  select(peak_area) %>%
+  summarise(peak_area = mean(peak_area, na.rm = TRUE))
+
+```
+
+Since the value of the reference standard measured in the erroneous file is ~ 2.1 x that measured elsewhere, we could simply multiply the peak area accordingly
+
+```{r}
+
+393168 / 184519		
+           
+```
+```{r}
+
+peaks_df %>%
+  mutate(peak_area=replace(peak_area, data_file=='X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd', peak_area * 2.13)) %>%
+  as.data.frame() %>%
+  filter(data_file == 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd')
+  
+
+```
+
+
+```{r, fig.height=12, fig.width=25, fig.cap="Heatmap of normalised peak areas of metabolites which PASSED quality control checks, files with '..new_worklist..' appear as erroneous vertical lines"}
+
+peaks_df %>%
+  filter(!is_water_blank) %>%
+  filter(!is_quality_control) %>%
+  filter(!is_solvent_blank) %>%
+  
+  # PASSED
+  filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites) %>%
+
+  # filter(data_file != 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd') %>%
+  
+  mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F)) %>%
+
+  ggplot() +
+
+  geom_raster(aes(x=sample_name, y=metabolite, fill=normalised_peak_area)) +
+
+  theme_classic() +
+
+  scale_fill_viridis("peak\narea", option="C", trans="log10") +
+
+  scale_x_discrete("Sample name", guide=guide_axis(angle=90)) +
+
+  scale_y_discrete("Metabolite", limits=rev) +
+
+  theme(axis.text.x = element_text(size=8))
+
+# peaks_df %>%
+# 
+#   filter(!is_water_blank) %>%
+#   filter(!is_solvent_blank) %>%
+#   filter(!is_quality_control) %>%
+# 
+#   # removing failed metabolites and metabolites with large dt
+#   filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites & metabolite!= 'N-Acetylaspartic acid' & metabolite != 'Deoxycytidine' & metabolite !='Cystathionine') %>%
+# 
+#   left_join(compound_df %>% select(metabolite, ret_time) %>% rename(exp_ret_time=ret_time) %>% distinct() %>% collect()) %>%
+# 
+#   mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F),
+#          retention_time_deviation = mean_retention_time - exp_ret_time) %>%
+# 
+#   ggplot() +
+# 
+#   geom_raster(aes(x=sample_name, y=metabolite, fill=retention_time_deviation)) +
+# 
+#   theme_classic() +
+# 
+#   scale_fill_viridis("Retention\ntime\ndeviation (s)", option="C") +
+# 
+#   scale_x_discrete("Sample name", guide=guide_axis(angle=90)) +
+# 
+#   scale_y_discrete("Metabolite", limits=rev) +
+# 
+#   theme(axis.text.x = element_text(size=8))
+
+
+```
+
+## CiRA Dataset structure
+
+
+├── CL01 \
+│   ├── ECTO \
+│   │   ├── R3 \
+│   │   │   ├── D1 \
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   ├── R4\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   └── R5\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       ├── D5\
+│   │       │   └── X5\
+│   │       └── D7\
+│   │           └── X5\
+│   ├── ENDO\
+│   │   ├── R2\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   ├── R3\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   └── R4\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       └── D4\
+│   │           └── X5\
+│   └── MESO\
+│       ├── R2\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       ├── R3\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       └── R4\
+│           ├── D1\
+│           │   └── X5\
+│           ├── D3\
+│           │   └── X5\
+│           └── D4\
+│               └── X5\
+├── FRESH\
+│   ├── ECTO\
+│   │   └── R0\
+│   │       └── D0\
+│   │           └── X5\
+│   ├── ENDO\
+│   │   └── R0\
+│   │       └── D0\
+│   │           └── X5\
+│   ├── IPSC\
+│   │   └── R0\
+│   │       └── D0\
+│   │           └── X5\
+│   └── MESO\
+│       └── R0\
+│           └── D0\
+│               └── X5\
+├── L01\
+│   ├── ECTO\
+│   │   ├── R3\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   ├── R4\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   └── R5\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       ├── D5\
+│   │       │   └── X5\
+│   │       └── D7\
+│   │           └── X5\
+│   ├── ENDO\
+│   │   ├── R3\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   ├── R4\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   └── R5\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       └── D4\
+│   │           └── X5\
+│   └── MESO\
+│       ├── R3\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       ├── R4\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       └── R5\
+│           ├── D1\
+│           │   └── X5\
+│           ├── D3\
+│           │   └── X5\
+│           └── D4\
+│               └── X5\
+├── QH01\
+│   ├── ECTO\
+│   │   ├── R3\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   ├── R4\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   └── R5\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       ├── D5\
+│   │       │   └── X5\
+│   │       └── D7\
+│   │           └── X5\
+│   ├── ENDO\
+│   │   ├── R2\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   ├── R3\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   └── R4\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       └── D4\
+│   │           └── X5\
+│   └── MESO\
+│       ├── R2\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       ├── R3\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       └── R4\
+│           ├── D1\
+│           │   └── X5\
+│           ├── D3\
+│           │   └── X5\
+│           └── D4\
+│               └── X5\
+└── RCiB10\
+    ├── ECTO\
+    │   ├── R2\
+    │   │   └── D3\
+    │   │       └── X5\
+    │   ├── R3\
+    │   │   ├── D1\
+    │   │   │   └── X5\
+    │   │   ├── D3\
+    │   │   │   └── X5\
+    │   │   ├── D5\
+    │   │   │   └── X5\
+    │   │   └── D7\
+    │   │       └── X5\
+    │   ├── R4\
+    │   │   ├── D1\
+    │   │   │   └── X5\
+    │   │   ├── D3\
+    │   │   │   └── X5\
+    │   │   ├── D5\
+    │   │   │   └── X5\
+    │   │   └── D7\
+    │   │       └── X5\
+    │   └── R5\
+    │       ├── D1\
+    │       │   └── X5\
+    │       ├── D3\
+    │       │   └── X5\
+    │       ├── D5\
+    │       │   └── X5\
+    │       └── D7\
+    │           └── X5\
+    ├── ENDO\
+    │   ├── R2\
+    │   │   └── D3\
+    │   │       └── X5\
+    │   ├── R3\
+    │   │   ├── D1\
+    │   │   │   └── X5\
+    │   │   ├── D3\
+    │   │   │   └── X5\
+    │   │   └── D4\
+    │   │       └── X5\
+    │   ├── R4\
+    │   │   ├── D1\
+    │   │   │   └── X5\
+    │   │   ├── D3\
+    │   │   │   └── X5\
+    │   │   └── D4\
+    │   │       └── X5\
+    │   └── R5\
+    │       ├── D1\
+    │       │   └── X5\
+    │       ├── D3\
+    │       │   └── X5\
+    │       └── D4\
+    │           └── X5\
+    └── MESO\
+        ├── R2\
+        │   └── D3\
+        │       └── X5\
+        ├── R3\
+        │   ├── D1\
+        │   │   └── X5\
+        │   ├── D3\
+        │   │   └── X5\
+        │   └── D4\
+        │       └── X5\
+        ├── R4\
+        │   ├── D1\
+        │   │   └── X5\
+        │   ├── D3\
+        │   │   └── X5\
+        │   └── D4\
+        │       └── X5\
+        └── R5\
+            ├── D1\
+            │   └── X5\
+            ├── D3\
+            │   └── X5\
+            └── D4\
+                └── X5\

@@ -17,14 +17,15 @@ con <- DBI::dbConnect(
 )
 
 
+
 peaks_df <- tbl(con, "lcms_experiment_results") %>%
   left_join(tbl(con, "lcms_experiment_setup")) %>%
   filter(str_detect(lcms_experiment_id, "CiRA")) %>%
-  collect() %>% 
+  collect() %>%
   mutate(day = as.numeric(str_replace(str_extract(
     sample_name, regex("D[0-9]")
   ), "D", ""))) %>%
-  distinct() 
+  distinct()
 
 peaks_df <- dplyr::filter(peaks_df, !grepl("Optimisation",lcms_experiment_id))
 
@@ -36,11 +37,20 @@ sample_df <- peaks_df %>%
       str_detect(sample_name, regex("FRESH")),"Fresh Media",
       str_extract(sample_name, regex("X[0-9]"))
     ),
-    differenciation_process = ifelse(str_detect(sample_name, regex("FRESH")),"Fresh Media",
-                                     str_extract(sample_name,regex("[E-M][A-Z][A-Z][A-Z]"))
-    ),
-    cell_line = ifelse(str_detect(sample_name, regex("FRESH")),"Fresh Media",
-                       str_extract(sample_name,regex("[A-Z][A-Z][0-9][0-9] |[A-Z][A-Z][a-z][A-Z][0-9][0] |[A-Z][0-9][0-9]"))
+    differentiation_process = str_to_title(case_when(
+      str_detect(sample_name, "ENDO") ~ "ENDO",
+      str_detect(sample_name, "MESO") ~ "MESO",
+      str_detect(sample_name, "ECTO") ~ "ECTO",
+      str_detect(sample_name, "IPSC") ~ "PLURI",
+    )),
+    cell_line = ifelse(str_detect(sample_name, regex("FRESH")),
+                       "Fresh Media",
+                       str_extract(
+                         sample_name,
+                         regex(
+                           "[A-Z][A-Z][0-9][0-9] |[A-Z][A-Z][a-z][A-Z][0-9][0] |[A-Z][0-9][0-9]"
+                         )
+                       )
     ),
     rep = str_extract(sample_name, regex("R[0-9]")),
     dilution = str_extract(sample_name, regex("X[0-9]")),
@@ -75,3 +85,38 @@ filter_failing_metabolites <-
         )
       )
   }
+
+
+
+# Function for plotting individual metabolites nicely
+plot_metabolite <- function(m, sample_df, grouped_df, fresh_media_df){
+  grouped_df %>%
+    filter(metabolite == m) %>%
+    ggplot(aes(x = day, y = finalised_normalised_peak_area)) +
+    geom_line(aes(colour = cell_line, linetype = cell_line)) +
+    facet_grid(. ~ differentiation_process, scales="free_x") +
+    geom_point(
+      data = sample_df %>% filter(metabolite == m, differentiation_process != "Pluri"),
+      aes(x = day, y = finalised_normalised_peak_area, colour =
+            cell_line)
+    ) +
+    geom_hline(
+      data = fresh_media_df %>%
+        filter(metabolite == m),
+      aes(
+        colour = cell_line,
+        linetype = cell_line,
+        yintercept = finalised_normalised_peak_area
+      )
+    ) +
+    scale_x_continuous("Day") +
+    scale_y_continuous("Normalised peak area") +
+    scale_colour_brewer(
+      NULL,
+      type = "qual",
+      palette = 2,
+      breaks = c('CL01', 'L01', 'QH01', 'RCiB10', 'Fresh Media')
+    ) +
+    scale_linetype_discrete(NULL, breaks = c('CL01', 'L01', 'QH01', 'RCiB10', 'Fresh Media')) +
+    theme_classic() + ggtitle(m) -> p
+}
