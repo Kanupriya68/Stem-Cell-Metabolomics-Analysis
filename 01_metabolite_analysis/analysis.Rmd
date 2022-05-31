@@ -24,6 +24,7 @@ con <- DBI::dbConnect(RPostgres::Postgres(),
                       password = key_get("aws", key_get("aws", "database_user")))
 ```
 
+
 ```{r}
 
 # Faulty files
@@ -96,10 +97,8 @@ peaks_df <-
 failed_metabolites <- c('Alanyl-glutamine', 'Ascorbic acid', 'Glycyl-glutamine', 'Glutathione')
 # metabolites that had wildly differing expected retention times
 large_dt_metabolites <- c('Folic acid', 'Adenine')
-
-# peaks_df
-
 ```
+
 This document outlines the initial quality control and metabolite analysis of CiRA LCMS data.
 
 # Quality control checks
@@ -488,13 +487,19 @@ qc_summary <- peaks_df %>%
     total_below_blanks = sum(below_blanks_threshold_flag),
     total_high_noise = sum(high_noise_flag),
     total_retention_time_outlier = sum(retention_time_outlier_flag),
-    total_measurements = n())
+    total_measurements = n(), 
+    passed = metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites)
 
-qc_summary
+qc_summary %>%
+  distinct() %>%
+  kable(caption="Full list of metabolites with statistics on quality control flags, the total number of measurements is given in the final column.") %>%
+  kable_styling()
 
 ```
 
 # Appendix
+
+## Data file issues
 
 Sample names:
 
@@ -508,7 +513,44 @@ With associated file names:
 Appear to give erroneous results, which can be seen in replotting the heat map of peak area and/or retention time deviation as above, but including the above files.
 Five vertical lines appear, four of which appear to correlate with each other, showing a large deviation from that shown at other measurement runs.
 
-The un-correlated line associated with file name: 'X5 MESO R3 QH01 D3' as may be a failed lcms run.
+The cause of the un-correlated line associated with file name: 'X5 MESO R3 QH01 D3' is unclear, however only some of the metabolite appear to have erroneous results. 
+The erroneous portion originates from the data file: 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd' which contains metabolites measured in the X10 method.
+
+
+### if we the mean reference standard value across all samples for the erronous file: 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd'
+
+Reference standard peak are of erroneous file: 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd'
+```{r}
+peaks_df %>%
+  filter(data_file == 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd' & metabolite =='2-Isopropylmalic acid') %>%
+  select(peak_area)
+```
+
+Reference standard peak area of all other files:
+```{r}
+peaks_df %>%
+  filter(data_file != 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd' & metabolite =='2-Isopropylmalic acid') %>%
+  select(peak_area) %>%
+  summarise(peak_area = mean(peak_area, na.rm = TRUE))
+
+```
+
+Since the value of the reference standard measured in the erroneous file is ~ 2.1 x that measured elsewhere, we could simply multiply the peak area accordingly
+
+```{r}
+
+393168 / 184519		
+           
+```
+```{r}
+
+peaks_df %>%
+  mutate(peak_area=replace(peak_area, data_file=='X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd', peak_area * 2.13)) %>%
+  as.data.frame() %>%
+  filter(data_file == 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd')
+  
+
+```
 
 
 ```{r, fig.height=12, fig.width=25, fig.cap="Heatmap of normalised peak areas of metabolites which PASSED quality control checks, files with '..new_worklist..' appear as erroneous vertical lines"}
@@ -521,55 +563,373 @@ peaks_df %>%
   # PASSED
   filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites) %>%
 
-  mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F)) %>% 
+  # filter(data_file != 'X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd') %>%
   
+  mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F)) %>%
+
   ggplot() +
-  
+
   geom_raster(aes(x=sample_name, y=metabolite, fill=normalised_peak_area)) +
-  
+
   theme_classic() +
-  
+
   scale_fill_viridis("peak\narea", option="C", trans="log10") +
-  
-  scale_x_discrete("Sample name", guide=guide_axis(angle=90)) + 
-  
-  scale_y_discrete("Metabolite", limits=rev) + 
-  
+
+  scale_x_discrete("Sample name", guide=guide_axis(angle=90)) +
+
+  scale_y_discrete("Metabolite", limits=rev) +
+
   theme(axis.text.x = element_text(size=8))
 
 # peaks_df %>%
-#   
+# 
 #   filter(!is_water_blank) %>%
 #   filter(!is_solvent_blank) %>%
 #   filter(!is_quality_control) %>%
-#   
+# 
 #   # removing failed metabolites and metabolites with large dt
 #   filter(metabolite %in% detected_metabolites_vec & !metabolite %in% failed_metabolites & !metabolite %in% large_dt_metabolites & metabolite!= 'N-Acetylaspartic acid' & metabolite != 'Deoxycytidine' & metabolite !='Cystathionine') %>%
 # 
-#   left_join(compound_df %>% select(metabolite, ret_time) %>% rename(exp_ret_time=ret_time) %>% distinct() %>% collect()) %>% 
-#   
-#   mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F), 
-#          retention_time_deviation = mean_retention_time - exp_ret_time) %>% 
-#   
+#   left_join(compound_df %>% select(metabolite, ret_time) %>% rename(exp_ret_time=ret_time) %>% distinct() %>% collect()) %>%
+# 
+#   mutate(sample_name = fct_reorder2(sample_name, cell_line, diff_process, .desc = F),
+#          retention_time_deviation = mean_retention_time - exp_ret_time) %>%
+# 
 #   ggplot() +
-#   
+# 
 #   geom_raster(aes(x=sample_name, y=metabolite, fill=retention_time_deviation)) +
-#   
+# 
 #   theme_classic() +
-#   
+# 
 #   scale_fill_viridis("Retention\ntime\ndeviation (s)", option="C") +
-#   
-#   scale_x_discrete("Sample name", guide=guide_axis(angle=90)) + 
-#   
-#   scale_y_discrete("Metabolite", limits=rev) + 
-#   
+# 
+#   scale_x_discrete("Sample name", guide=guide_axis(angle=90)) +
+# 
+#   scale_y_discrete("Metabolite", limits=rev) +
+# 
 #   theme(axis.text.x = element_text(size=8))
 
 
 ```
 
+## CiRA Dataset structure
 
 
-
-
-
+├── CL01 \
+│   ├── ECTO \
+│   │   ├── R3 \
+│   │   │   ├── D1 \
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   ├── R4\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   └── R5\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       ├── D5\
+│   │       │   └── X5\
+│   │       └── D7\
+│   │           └── X5\
+│   ├── ENDO\
+│   │   ├── R2\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   ├── R3\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   └── R4\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       └── D4\
+│   │           └── X5\
+│   └── MESO\
+│       ├── R2\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       ├── R3\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       └── R4\
+│           ├── D1\
+│           │   └── X5\
+│           ├── D3\
+│           │   └── X5\
+│           └── D4\
+│               └── X5\
+├── FRESH\
+│   ├── ECTO\
+│   │   └── R0\
+│   │       └── D0\
+│   │           └── X5\
+│   ├── ENDO\
+│   │   └── R0\
+│   │       └── D0\
+│   │           └── X5\
+│   ├── IPSC\
+│   │   └── R0\
+│   │       └── D0\
+│   │           └── X5\
+│   └── MESO\
+│       └── R0\
+│           └── D0\
+│               └── X5\
+├── L01\
+│   ├── ECTO\
+│   │   ├── R3\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   ├── R4\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   └── R5\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       ├── D5\
+│   │       │   └── X5\
+│   │       └── D7\
+│   │           └── X5\
+│   ├── ENDO\
+│   │   ├── R3\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   ├── R4\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   └── R5\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       └── D4\
+│   │           └── X5\
+│   └── MESO\
+│       ├── R3\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       ├── R4\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       └── R5\
+│           ├── D1\
+│           │   └── X5\
+│           ├── D3\
+│           │   └── X5\
+│           └── D4\
+│               └── X5\
+├── QH01\
+│   ├── ECTO\
+│   │   ├── R3\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   ├── R4\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   ├── D5\
+│   │   │   │   └── X5\
+│   │   │   └── D7\
+│   │   │       └── X5\
+│   │   └── R5\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       ├── D5\
+│   │       │   └── X5\
+│   │       └── D7\
+│   │           └── X5\
+│   ├── ENDO\
+│   │   ├── R2\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   ├── R3\
+│   │   │   ├── D1\
+│   │   │   │   └── X5\
+│   │   │   ├── D3\
+│   │   │   │   └── X5\
+│   │   │   └── D4\
+│   │   │       └── X5\
+│   │   └── R4\
+│   │       ├── D1\
+│   │       │   └── X5\
+│   │       ├── D3\
+│   │       │   └── X5\
+│   │       └── D4\
+│   │           └── X5\
+│   └── MESO\
+│       ├── R2\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       ├── R3\
+│       │   ├── D1\
+│       │   │   └── X5\
+│       │   ├── D3\
+│       │   │   └── X5\
+│       │   └── D4\
+│       │       └── X5\
+│       └── R4\
+│           ├── D1\
+│           │   └── X5\
+│           ├── D3\
+│           │   └── X5\
+│           └── D4\
+│               └── X5\
+└── RCiB10\
+    ├── ECTO\
+    │   ├── R2\
+    │   │   └── D3\
+    │   │       └── X5\
+    │   ├── R3\
+    │   │   ├── D1\
+    │   │   │   └── X5\
+    │   │   ├── D3\
+    │   │   │   └── X5\
+    │   │   ├── D5\
+    │   │   │   └── X5\
+    │   │   └── D7\
+    │   │       └── X5\
+    │   ├── R4\
+    │   │   ├── D1\
+    │   │   │   └── X5\
+    │   │   ├── D3\
+    │   │   │   └── X5\
+    │   │   ├── D5\
+    │   │   │   └── X5\
+    │   │   └── D7\
+    │   │       └── X5\
+    │   └── R5\
+    │       ├── D1\
+    │       │   └── X5\
+    │       ├── D3\
+    │       │   └── X5\
+    │       ├── D5\
+    │       │   └── X5\
+    │       └── D7\
+    │           └── X5\
+    ├── ENDO\
+    │   ├── R2\
+    │   │   └── D3\
+    │   │       └── X5\
+    │   ├── R3\
+    │   │   ├── D1\
+    │   │   │   └── X5\
+    │   │   ├── D3\
+    │   │   │   └── X5\
+    │   │   └── D4\
+    │   │       └── X5\
+    │   ├── R4\
+    │   │   ├── D1\
+    │   │   │   └── X5\
+    │   │   ├── D3\
+    │   │   │   └── X5\
+    │   │   └── D4\
+    │   │       └── X5\
+    │   └── R5\
+    │       ├── D1\
+    │       │   └── X5\
+    │       ├── D3\
+    │       │   └── X5\
+    │       └── D4\
+    │           └── X5\
+    └── MESO\
+        ├── R2\
+        │   └── D3\
+        │       └── X5\
+        ├── R3\
+        │   ├── D1\
+        │   │   └── X5\
+        │   ├── D3\
+        │   │   └── X5\
+        │   └── D4\
+        │       └── X5\
+        ├── R4\
+        │   ├── D1\
+        │   │   └── X5\
+        │   ├── D3\
+        │   │   └── X5\
+        │   └── D4\
+        │       └── X5\
+        └── R5\
+            ├── D1\
+            │   └── X5\
+            ├── D3\
+            │   └── X5\
+            └── D4\
+                └── X5\
