@@ -139,7 +139,7 @@ QC_clustering_mat <- qc_s_df %>%
 
 
 set.seed(123)
-pdf(paste("CiRA_metabolites_heatmap", ".pdf"), 15, 8)
+pdf(file.path(figure_dir, "CiRA_metabolites_heatmap", ".pdf"), 15, 8)
 
 pheatmap(clustering_mat,main = "Hierarchical clustering of metabolites across all samples",
          ylab="Metabolite", trace="none", tracecol="black", annotation_col = ann_df,
@@ -190,7 +190,7 @@ u <- umap(matrix_df)
 u_layout <- u$layout %>% data.frame() %>% rownames_to_column("sample_name")
 names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
-pdf(paste("CiRA_metabolites_UMAP.pdf"), 8, 8)
+pdf(file.path(figure_dir, "CiRA_metabolites_UMAP.pdf"), 8, 8)
 u_layout %>% left_join(sample_df)%>% 
   mutate(day = ifelse(is.na(day),0,day)) %>%
   ggplot(aes(x=UMAP1, y=UMAP2, colour=day, shape=cell_line))  +
@@ -210,7 +210,7 @@ dev.off()
 
 
 #UMAP by day (finalised normalised geometric mean)
-pdf(paste("CiRA_metabolites_UMAP_cell_line.pdf"), 8, 8)
+pdf(file.path(figure_dir, "CiRA_metabolites_UMAP_cell_line.pdf"), 8, 8)
 u_layout %>% left_join(sample_df) %>%
   mutate(day = ifelse(is.na(day),0,day)) %>%
   ggplot(aes(x=UMAP1, y=UMAP2, colour=day, shape=cell_line))  +
@@ -236,21 +236,3 @@ lcms_cor <- sample_df %>%
   cor(use = "pairwise.complete.obs", method = "kendall")
 
 ggcorrplot::ggcorrplot(lcms_cor, ggtheme = "theme_classic2", hc.order = TRUE, lab = TRUE, type = "lower", show.diag = TRUE)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-=======
->>>>>>> a45ddf030db70bec1182b14e971b701c1850ef1b
