@@ -164,7 +164,7 @@ QC_clustering_mat <- qc_s_df %>%
 
 
 set.seed(123)
-pdf(file.path(figure_dir, "CiRA_metabolites_heatmap", ".pdf"),
+pdf(file.path(figure_dir, "CiRA_metabolites_heatmap.pdf"),
     15,
     8)
 
