@@ -106,133 +106,208 @@ dev.off()
 #Create matrix for Heatmap
 
 clustering_mat <- sample_df %>%
-  select(sample_name, metabolite, finalised_normalised_peak_area, differentiation_process,cell_line) %>% 
-  distinct() %>% 
-  group_by(metabolite)%>%
-  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area),0))%>%
-  pivot_wider(id_cols=sample_name, names_from = metabolite, values_from = finalised_normalised_peak_area, values_fn = mean, values_fill = 0) %>% 
-  column_to_rownames(var="sample_name") %>% 
+  select(
+    sample_name,
+    metabolite,
+    finalised_normalised_peak_area,
+    differentiation_process,
+    cell_line
+  ) %>%
+  distinct() %>%
+  group_by(metabolite) %>%
+  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = finalised_normalised_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  column_to_rownames(var = "sample_name") %>%
   as.matrix() %>% t()
 
 
 #Create annotation dataframe
-ann_df <- sample_df %>% distinct(sample_name, cell_line, differentiation_process,day) %>%
-  mutate(differentiation_process=str_replace(differentiation_process, "Fresh Media", "FRESH"),
-         cell_line=str_replace(cell_line, "Fresh Media", "FRESH"),
-         day = replace_na(day,0))%>%
-  rename(`Differentiation Process`=differentiation_process, `Cell line`=cell_line) %>% 
+ann_df <-
+  sample_df %>% distinct(sample_name, cell_line, differentiation_process, day) %>%
+  mutate(
+    differentiation_process = str_replace(differentiation_process, "Fresh Media", "FRESH"),
+    cell_line = str_replace(cell_line, "Fresh Media", "FRESH"),
+    day = replace_na(day, 0)
+  ) %>%
+  rename(`Differentiation Process` = differentiation_process, `Cell line` =
+           cell_line) %>%
   column_to_rownames("sample_name")
-  
+
 
 
 #Create QC filtered heatmap
 
 QC_clustering_mat <- qc_s_df %>%
-  select(metabolite,differentiation_process,cell_line,finalised_normalised_peak_area) %>% 
-  mutate(sample_name = paste(differentiation_process, cell_line, sep="-")) %>% 
-  distinct() %>% 
-  group_by(metabolite)%>%
-  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area),0))%>%
-  pivot_wider(id_cols=sample_name, names_from = metabolite, values_from = finalised_normalised_peak_area, values_fn = mean, values_fill = 0) %>% 
-  column_to_rownames(var="sample_name") %>% 
+  select(metabolite,
+         differentiation_process,
+         cell_line,
+         finalised_normalised_peak_area) %>%
+  mutate(sample_name = paste(differentiation_process, cell_line, sep = "-")) %>%
+  distinct() %>%
+  group_by(metabolite) %>%
+  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = finalised_normalised_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  column_to_rownames(var = "sample_name") %>%
   as.matrix() %>% t()
 
 
 set.seed(123)
-pdf(file.path(figure_dir, "CiRA_metabolites_heatmap", ".pdf"), 15, 8)
+pdf(file.path(figure_dir, "CiRA_metabolites_heatmap", ".pdf"),
+    15,
+    8)
 
-pheatmap(clustering_mat,main = "Hierarchical clustering of metabolites across all samples",
-         ylab="Metabolite", trace="none", tracecol="black", annotation_col = ann_df,
-         annotation_colors = ann_colors,
-         annotation_names_col = FALSE,
-         border_color = "grey60",
-         cluster_cols = TRUE,
-         cellwidth = 6,
-         cellheight = 9,
-         fontsize_row = 8,fontsize_number = 1, 
-         show_colnames = FALSE)
+pheatmap(
+  clustering_mat,
+  main = "Hierarchical clustering of metabolites across all samples",
+  ylab = "Metabolite",
+  trace = "none",
+  tracecol = "black",
+  annotation_col = ann_df,
+  annotation_colors = ann_colors,
+  annotation_names_col = FALSE,
+  border_color = "grey60",
+  cluster_cols = TRUE,
+  cellwidth = 6,
+  cellheight = 9,
+  fontsize_row = 8,
+  fontsize_number = 1,
+  show_colnames = FALSE
+)
 
 
 
 
-pheatmap(replace_na(QC_clustering_mat, 0),main = "Hierarchical clustering of metabolites across QC passed samples",
-         ylab="Metabolite", trace="none", tracecol="black", 
-         annotation_col = ann_df,
-         annotation_colors = ann_colors,
-         annotation_names_col = FALSE,
-         border_color = "grey60",
-         cluster_cols = TRUE,
-         cellwidth = 6,
-         cellheight = 9,
-         fontsize_row = 8,fontsize_number = 1, 
-         show_colnames = FALSE)
+pheatmap(
+  replace_na(QC_clustering_mat, 0),
+  main = "Hierarchical clustering of metabolites across QC passed samples",
+  ylab = "Metabolite",
+  trace = "none",
+  tracecol = "black",
+  annotation_col = ann_df,
+  annotation_colors = ann_colors,
+  annotation_names_col = FALSE,
+  border_color = "grey60",
+  cluster_cols = TRUE,
+  cellwidth = 6,
+  cellheight = 9,
+  fontsize_row = 8,
+  fontsize_number = 1,
+  show_colnames = FALSE
+)
 
 dev.off()
 
 #UMAP by differentiation process
 matrix_df <- sample_df %>%
-  select(sample_name, finalised_normalised_peak_area, metabolite, differentiation_process, cell_line, day) %>%
-  group_by(metabolite)%>%
-  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area),0))%>%
-  pivot_wider(id_cols=sample_name,
-              names_from = metabolite, 
-              values_from = finalised_normalised_peak_area,
-              values_fn = mean, 
-              values_fill = 0) %>%
-  ungroup()%>%
-  column_to_rownames(var="sample_name") %>% 
+  select(
+    sample_name,
+    finalised_normalised_peak_area,
+    metabolite,
+    differentiation_process,
+    cell_line,
+    day
+  ) %>%
+  group_by(metabolite) %>%
+  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = finalised_normalised_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  ungroup() %>%
+  column_to_rownames(var = "sample_name") %>%
   as.matrix()
 
 
 
 u <- umap(matrix_df)
 
-u_layout <- u$layout %>% data.frame() %>% rownames_to_column("sample_name")
+u_layout <-
+  u$layout %>% data.frame() %>% rownames_to_column("sample_name")
 names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
 pdf(file.path(figure_dir, "CiRA_metabolites_UMAP.pdf"), 8, 8)
-u_layout %>% left_join(sample_df)%>% 
-  mutate(day = ifelse(is.na(day),0,day)) %>%
-  ggplot(aes(x=UMAP1, y=UMAP2, colour=day, shape=cell_line))  +
+u_layout %>% left_join(sample_df) %>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = day,
+    shape = cell_line
+  ))  +
   geom_point() +
   theme_classic() +
   #scale_colour_brewer("day", type="", palette=2)+
-  scale_color_viridis_c("day")+
+  scale_color_viridis_c("day") +
   scale_shape("Cell line") +
   labs(x = "UMAP1",
        y = "UMAP2",
-       subtitle="UMAP plot") +
-  facet_wrap(~differentiation_process,ncol = 2)+
+       subtitle = "UMAP plot") +
+  facet_wrap( ~ differentiation_process, ncol = 2) +
   theme(panel.border = element_rect(colour = "black", fill = NA),
-        aspect.ratio=1.0)
+        aspect.ratio = 1.0)
 
 dev.off()
 
 
 #UMAP by day (finalised normalised geometric mean)
-pdf(file.path(figure_dir, "CiRA_metabolites_UMAP_cell_line.pdf"), 8, 8)
+pdf(file.path(figure_dir, "CiRA_metabolites_UMAP_cell_line.pdf"),
+    8,
+    8)
 u_layout %>% left_join(sample_df) %>%
-  mutate(day = ifelse(is.na(day),0,day)) %>%
-  ggplot(aes(x=UMAP1, y=UMAP2, colour=day, shape=cell_line))  +
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = day,
+    shape = cell_line
+  ))  +
   geom_point() +
   theme_classic() +
   #scale_colour_brewer("Cell line", type="qual", palette=2)+
   scale_shape("Cell line") +
-  scale_color_viridis_c("day")+
-  facet_grid(cell_line~differentiation_process) +
+  scale_color_viridis_c("day") +
+  facet_grid(cell_line ~ differentiation_process) +
   labs(x = "UMAP1",
        y = "UMAP2") +
   theme(panel.border = element_rect(colour = "black", fill = NA),
-        aspect.ratio=1.0)
+        aspect.ratio = 1.0)
 dev.off()
 
 
 #Correlation matrix
-lcms_cor <- sample_df %>% 
+lcms_cor <- sample_df %>%
   mutate(across(where(is.character), ~ as.factor(.x))) %>%
-  select(peak_area,normalised_peak_area ,finalised_normalised_peak_area,peak_height,peak_area) %>%
+  select(
+    peak_area,
+    normalised_peak_area ,
+    finalised_normalised_peak_area,
+    peak_height,
+    peak_area
+  ) %>%
   drop_na() %>%
   slice_sample(prop = .1) %>%
   cor(use = "pairwise.complete.obs", method = "kendall")
 
-ggcorrplot::ggcorrplot(lcms_cor, ggtheme = "theme_classic2", hc.order = TRUE, lab = TRUE, type = "lower", show.diag = TRUE)
+ggcorrplot::ggcorrplot(
+  lcms_cor,
+  ggtheme = "theme_classic2",
+  hc.order = TRUE,
+  lab = TRUE,
+  type = "lower",
+  show.diag = TRUE
+)
