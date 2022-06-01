@@ -9,126 +9,96 @@ library(ggforce)
 library(viridis)
 library(pheatmap)
 library(RColorBrewer)
+library(umap)
 
-data_dir <- "data"
-figure_dir <- "figures"
-if(!dir.exists(figure_dir)){
-  dir.create(figure_dir)
-}
+source("02_lcms_analysis/metabolite_base.R")
 
-#source("01_metabolite_analysis/metabolite_base.R")
-
-
-#Import sample df from metabolite_base and filter 
-sample_df <- filter_failing_metabolites(sample_df, threshold_ret_time = 30,
-                                        threshold_ret_time_variance = 10000, 
-                                        signal_threshold=0.5)
+excluded_lcds <-
+  c(
+    "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
+    "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
+    "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
+    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
+  )
+#Import sample df from metabolite_base and filter
+sample_df <-
+  filter_failing_metabolites(
+    sample_df,
+    threshold_ret_time = 120,
+    threshold_ret_time_variance = 10,
+    signal_threshold = 0.5
+  ) %>%
+  ungroup() %>%
+  mutate(cell_line = str_trim(cell_line)) %>%
+  filter(!(data_file %in% excluded_lcds))
 
 #Group sample df
 grouped_df <- sample_df %>%
-  group_by(metabolite, experiment_id, day, differenciation_process, cell_line)%>% 
-  summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area)) 
-
-
-grouped_df <- grouped_df %>% summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area))
+  filter(differentiation_process != "Pluri") %>%
+  group_by(metabolite,
+           experiment_id,
+           day,
+           differentiation_process,
+           cell_line) %>%
+  summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area)) %>%
+  mutate(cell_line = factor(
+    cell_line,
+    levels = c("RCiB10", "L01", "CL01", "QH01", "Fresh Media")
+  )) %>%
+  ungroup()
 
 
 
 #Filter grouped df and create final df for plotting
-s_df <- grouped_df %>% filter(metabolite != "2-Isopropylmalic acid")%>%
-  filter(cell_line != "Fresh Media")%>%
-  mutate(cell_line = fct_reorder(cell_line, finalised_normalised_peak_area))
+s_df <- grouped_df %>%
+  filter(metabolite != "2-Isopropylmalic acid") %>%
+  filter(cell_line != "Fresh Media")
 
 
 #Create fresh media dataframe
-f_df <- grouped_df %>% filter(metabolite != "2-Isopropylmalic acid")%>%
-  filter(cell_line == "Fresh Media")%>%
-  mutate(cell_line = fct_reorder(cell_line, finalised_normalised_peak_area))
-
-f_df <- subset(f_df, select = -c(differenciation_process))
-
+f_df <-
+  grouped_df %>% filter(metabolite != "2-Isopropylmalic acid") %>%
+  filter(cell_line == "Fresh Media", differentiation_process != "Pluri")
 
 #Create plost for all metabolites
 
-pdf(paste("Cira_metabolites_time_", ".pdf"), 6, 4)
+pdf(file.path(figure_dir, "CiRA_metabolites_day_individual.pdf"),
+    6,
+    4)
 
-
-
-for(m in unique(s_df$metabolite)){
-  s_df %>% 
-    filter(metabolite == m) %>% 
-    ggplot(aes(x=day, y=finalised_normalised_peak_area)) + 
-    geom_line(aes(colour=cell_line, linetype=cell_line, group=interaction(cell_line))) + 
-    facet_grid(.~differenciation_process)+
-    geom_point(aes(x=day,y=finalised_normalised_peak_area, colour=cell_line))+
-    geom_hline(data=f_df %>% 
-                 filter(metabolite == m),
-               aes(colour=cell_line, 
-                   linetype =cell_line,
-                   yintercept=finalised_normalised_peak_area)) + 
-    scale_x_continuous("Day") + 
-    scale_y_continuous("Normalised peak area") + 
-    scale_colour_brewer("Cell lines", type = "qual", palette=2) + 
-    scale_linetype_discrete("Cell lines")+
-    scale_fill_discrete(breaks=c('CL01', 'L01', 'QH01','RCiB10','Fresh Media'))+
-    theme_classic() + ggtitle(m) -> p
+for (m in unique(s_df$metabolite)) {
+  p <-
+    plot_metabolite(
+      m,
+      grouped_df = s_df,
+      sample_df = sample_df ,
+      fresh_media_df = f_df
+    )
   print(p)
 }
 dev.off()
 
 #Filter metabolites which passed the QC checks
 
-QC_passed_metabolites <- read.csv("C:/Users/kpandey/OneDrive - Cell and Gene Therapy Catapult/Documents/LCMS/output_files/detected_metabolites.csv")
+qc_passed_metabolites <-
+  read.csv(file.path("data", "detected_metabolites.csv"))
 
-QC_s_df <- s_df %>% filter(metabolite %in% QC_passed_metabolites$metabolite)
+qc_s_df <-
+  s_df %>% filter(metabolite %in% qc_passed_metabolites$metabolite)
 
 #Create plots for all metabolites which passed the QC check
-pdf(paste("Cira_metabolites_QCfiltered_time_", ".pdf"), 6, 4)
+pdf(file.path(figure_dir, "CiRA_metabolites_day_individual_pass_only.pdf"),
+    6,
+    4)
 
-for(m in unique(QC_s_df$metabolite)){
-  QC_s_df %>% 
-    filter(metabolite == m) %>% 
-    ggplot(aes(x=day, y=finalised_normalised_peak_area)) + 
-    geom_line(aes(colour=cell_line, linetype=cell_line, group=interaction(cell_line))) + 
-    facet_grid(.~differenciation_process)+
-    geom_point(aes(x=day,y=finalised_normalised_peak_area, colour=cell_line))+
-    geom_hline(data=f_df %>% 
-                 filter(metabolite == m),
-               aes(colour=cell_line, 
-                   linetype =cell_line,
-                   yintercept=finalised_normalised_peak_area)) + 
-    scale_x_continuous("Day") + 
-    scale_y_continuous("Normalised peak area") + 
-    scale_colour_brewer("Cell lines", type = "qual", palette=2) + 
-    scale_linetype_discrete("Cell lines")+
-    scale_fill_discrete(breaks=c('CL01', 'L01', 'QH01','RCiB10','Fresh Media'))+
-    theme_classic() + ggtitle(m) -> p
-  print(p)
-}
-dev.off()
-
-#Plot metabolites for QC passed metabolites
-
-pdf(paste("Cira_metabolites_QCfiltered_time_", ".pdf"), 6, 4)
-
-for(m in unique(QC_s_df$metabolite)){
-  QC_s_df %>% 
-    filter(metabolite == m) %>% 
-    ggplot(aes(x=day, y=finalised_normalised_peak_area)) + 
-    geom_line(aes(colour=cell_line, linetype=cell_line, group=interaction(cell_line))) + 
-    facet_grid(.~differenciation_process)+
-    geom_point(aes(x=day,y=finalised_normalised_peak_area, colour=cell_line))+
-    geom_hline(data=f_df %>% 
-                 filter(metabolite == m),
-               aes(colour=cell_line, 
-                   linetype =cell_line,
-                   yintercept=finalised_normalised_peak_area)) + 
-    scale_x_continuous("Day") + 
-    scale_y_continuous("Normalised peak area") + 
-    scale_colour_brewer("Cell lines", type = "qual", palette=2) + 
-    scale_linetype_discrete("Cell lines")+
-    scale_fill_discrete(breaks=c('CL01', 'L01', 'QH01','RCiB10','Fresh Media'))+
-    theme_classic() + ggtitle(m) -> p
+for (m in unique(qc_s_df$metabolite)) {
+  p <-
+    plot_metabolite(
+      m,
+      grouped_df = qc_s_df,
+      sample_df = sample_df ,
+      fresh_media_df = f_df
+    )
   print(p)
 }
 dev.off()
@@ -136,7 +106,7 @@ dev.off()
 #Create matrix for Heatmap
 
 clustering_mat <- sample_df %>%
-  select(sample_name, metabolite, finalised_normalised_peak_area, differenciation_process,cell_line) %>% 
+  select(sample_name, metabolite, finalised_normalised_peak_area, differentiation_process,cell_line) %>% 
   distinct() %>% 
   group_by(metabolite)%>%
   mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area),0))%>%
@@ -146,19 +116,20 @@ clustering_mat <- sample_df %>%
 
 
 #Create annotation dataframe
-ann_df <- sample_df %>% distinct(sample_name, cell_line, differenciation_process,day) %>%
-  mutate(differenciation_process=str_replace(differenciation_process, "Fresh Media", "FRESH"),
+ann_df <- sample_df %>% distinct(sample_name, cell_line, differentiation_process,day) %>%
+  mutate(differentiation_process=str_replace(differentiation_process, "Fresh Media", "FRESH"),
          cell_line=str_replace(cell_line, "Fresh Media", "FRESH"),
          day = replace_na(day,0))%>%
-  rename(`Differentiation Process`=differenciation_process, `Cell line`=cell_line) %>% 
+  rename(`Differentiation Process`=differentiation_process, `Cell line`=cell_line) %>% 
   column_to_rownames("sample_name")
   
 
 
 #Create QC filtered heatmap
 
-QC_clustering_mat <- QC_s_df %>%
-  select(sample_name, metabolite,differenciation_process,cell_line,finalised_normalised_peak_area) %>% 
+QC_clustering_mat <- qc_s_df %>%
+  select(metabolite,differentiation_process,cell_line,finalised_normalised_peak_area) %>% 
+  mutate(sample_name = paste(differentiation_process, cell_line, sep="-")) %>% 
   distinct() %>% 
   group_by(metabolite)%>%
   mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area),0))%>%
@@ -168,7 +139,7 @@ QC_clustering_mat <- QC_s_df %>%
 
 
 set.seed(123)
-pdf(paste("Cira_metabolites_Heatmap", ".pdf"), 15, 8)
+pdf(paste("CiRA_metabolites_heatmap", ".pdf"), 15, 8)
 
 pheatmap(clustering_mat,main = "Hierarchical clustering of metabolites across all samples",
          ylab="Metabolite", trace="none", tracecol="black", annotation_col = ann_df,
@@ -198,9 +169,9 @@ pheatmap(replace_na(QC_clustering_mat, 0),main = "Hierarchical clustering of met
 
 dev.off()
 
-#UMAP by differenciation process
+#UMAP by differentiation process
 matrix_df <- sample_df %>%
-  select(sample_name, finalised_normalised_peak_area, metabolite, differenciation_process, cell_line, day) %>%
+  select(sample_name, finalised_normalised_peak_area, metabolite, differentiation_process, cell_line, day) %>%
   group_by(metabolite)%>%
   mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area),0))%>%
   pivot_wider(id_cols=sample_name,
@@ -219,9 +190,7 @@ u <- umap(matrix_df)
 u_layout <- u$layout %>% data.frame() %>% rownames_to_column("sample_name")
 names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
-set.seed(1)
-pdf(paste("cira_metabolites_UMAP", ".pdf"), 8, 8)
-
+pdf(paste("CiRA_metabolites_UMAP.pdf"), 8, 8)
 u_layout %>% left_join(sample_df)%>% 
   mutate(day = ifelse(is.na(day),0,day)) %>%
   ggplot(aes(x=UMAP1, y=UMAP2, colour=day, shape=cell_line))  +
@@ -233,7 +202,7 @@ u_layout %>% left_join(sample_df)%>%
   labs(x = "UMAP1",
        y = "UMAP2",
        subtitle="UMAP plot") +
-  facet_wrap(~differenciation_process,ncol = 2)+
+  facet_wrap(~differentiation_process,ncol = 2)+
   theme(panel.border = element_rect(colour = "black", fill = NA),
         aspect.ratio=1.0)
 
@@ -241,9 +210,7 @@ dev.off()
 
 
 #UMAP by day (finalised normalised geometric mean)
-set.seed(123)
-pdf(paste("cira_metabolites_UMAP_", ".pdf"), 8, 8)
-
+pdf(paste("CiRA_metabolites_UMAP_cell_line.pdf"), 8, 8)
 u_layout %>% left_join(sample_df) %>%
   mutate(day = ifelse(is.na(day),0,day)) %>%
   ggplot(aes(x=UMAP1, y=UMAP2, colour=day, shape=cell_line))  +
@@ -252,13 +219,11 @@ u_layout %>% left_join(sample_df) %>%
   #scale_colour_brewer("Cell line", type="qual", palette=2)+
   scale_shape("Cell line") +
   scale_color_viridis_c("day")+
-  facet_grid(cell_line~differenciation_process) +
+  facet_grid(cell_line~differentiation_process) +
   labs(x = "UMAP1",
-       y = "UMAP2",
-       subtitle="UMAP plot (Each cell line and differentiation process wise)") +
+       y = "UMAP2") +
   theme(panel.border = element_rect(colour = "black", fill = NA),
         aspect.ratio=1.0)
-
 dev.off()
 
 
