@@ -1,5 +1,5 @@
 ---
-title: "CiRA LCMS Lineage bias Analysis"
+title: "CiRA LC-MS Lineage Bias Report"
 author: "Kanupriya Pandey"
 format:
   html:
