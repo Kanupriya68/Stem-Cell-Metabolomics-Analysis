@@ -58,13 +58,24 @@ source("../02_lcms_analysis/metabolite_base.R")
 qc_passed_metabolites <-
   read.csv(file.path("../", data_dir, "detected_metabolites.csv"))
 
+
+# These are samples which failed the QC checks
+excluded_lcds <-
+  c(
+    "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
+    "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
+    "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
+    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
+  )
+
 sample_df <- sample_df %>%
   filter_failing_metabolites() %>% 
   group_by(metabolite) %>%
   mutate(scaled_peak_area = scale(finalised_normalised_peak_area))%>%
   filter(metabolite %in% qc_passed_metabolites$metabolite) %>% 
   mutate(run=rep) %>% 
-  select(-rep)
+  select(-rep) %>% 
+  filter(!(data_file %in% excluded_lcds))
 
 ```
 
@@ -336,36 +347,6 @@ u_layout %>% left_join(sample_df) %>%
 #| fig-height: 8
 #| fig-width: 8
 
-excluded_lcds <-
-  c(
-    "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
-    "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
-    "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
-    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
-  )
-
-filter_failing_metabolites <-
-  function(df,
-           threshold_ret_time = 10,
-           threshold_ret_time_variance = 4.0,
-           signal_threshold=1.0) {
-    df %>% group_by(metabolite) %>%
-      mutate(
-        mean_metabolite_retention_time = mean(mean_retention_time, na.rm = T),
-        finalised_normalised_peak_area = ifelse(
-          below_blanks_threshold_flag |
-            # low_detectability_flag |
-            signal_noise_ratio < signal_threshold |
-            abs(mean_metabolite_retention_time - mean_retention_time) > threshold_ret_time |
-            (!is.na(retention_time_variance) & retention_time_variance > threshold_ret_time_variance),
-          0.0,
-          normalised_peak_area
-        )
-      )
-  }
-
-
-
 #Import sample df from metabolite_base and filter
 sample_df_day1 <-
   filter_failing_metabolites(
@@ -376,8 +357,7 @@ sample_df_day1 <-
   ) %>%
   filter(day == "1")%>%
   ungroup() %>%
-  mutate(cell_line = str_trim(cell_line), run = str_extract(lcms_experiment_id,regex("Run(.*)"))) %>%
-  filter(!(data_file %in% excluded_lcds))
+  mutate(cell_line = str_trim(cell_line), run = str_extract(lcms_experiment_id,regex("Run(.*)")))
 
 
 #Group sample df
@@ -399,12 +379,6 @@ grouped_df <- sample_df_day1%>%
 s_df <- grouped_df %>%
   filter(metabolite != "2-Isopropylmalic acid") %>%
   filter(cell_line != "Fresh Media")
-
-
-#Create fresh media dataframe
-f_df <-
-  grouped_df %>% filter(metabolite != "2-Isopropylmalic acid") %>%
-  filter(cell_line == "Fresh Media", differentiation_process != "Pluri")
 
 #Create matrix for Heatmap
 
@@ -433,18 +407,14 @@ clustering_mat <- sample_df_day1 %>%
 #Create annotation dataframe
 ann_df <-
   sample_df_day1 %>% distinct(sample_name, cell_line, differentiation_process) %>%
-  mutate(
-    differentiation_process = str_replace(differentiation_process, "Fresh Media", "FRESH"),
-    cell_line = str_replace(cell_line, "Fresh Media", "FRESH")
-  ) %>%
   rename(`Differentiation Process` = differentiation_process, `Cell line` =
            cell_line) %>%
   column_to_rownames("sample_name")
 
 
 
-anno_colors <- list("Differentiation Process"=c("ECTO"="#0FA7A9","ENDO"="#7570B3","MESO"="#D95F02","FRESH"="#ffffff"),
-                     "Cell line"=c("CL01"="#000000","L01"="#db0b85","QH01"="#0FA916","RCiB10"="#ffcd37","FRESH"="#ffffff"))
+anno_colors <- list("Differentiation Process"=c("ECTO"="#0FA7A9","ENDO"="#7570B3","MESO"="#D95F02"),
+                     "Cell line"=c("CL01"="#000000","L01"="#db0b85","QH01"="#0FA916","RCiB10"="#ffcd37"))
 
 pheatmap(
   clustering_mat,
@@ -453,7 +423,7 @@ pheatmap(
   trace = "none",
   tracecol = "black",
   annotation_col = ann_df,
-  annotation_colors = anno_colors,
+  # annotation_colors = anno_colors,
   annotation_names_col = FALSE,
   border_color = "grey60",
   cluster_cols = TRUE,
@@ -476,17 +446,6 @@ analysis can be performed for each differentiation process (endoderm,
 ectoderm and mesoderm) to assess the variability between cell lines in
 the differentiation process.
 
-```{r}
-end_mat_df <- sample_df %>% 
-  filter((day == 4 & differentiation_process != "ECTO") | 
-           (day==7 & differentiation_process == "ECTO")) %>%
-  mutate(
-    metabolite = factor(metabolite),
-    day = as.numeric(as.character(day)),
-    differentiation_process = factor(differentiation_process) %>% relevel(ref = "ENDO"),
-    cell_line = factor(cell_line) %>% relevel(ref = "L01"),
-  )
-```
 
 ### Endoderm
 
@@ -498,6 +457,18 @@ different metabolites are highlighted in
 full LCMS data for the samples in two dimensions @fig-endo-umap, the
 QH01 cell line clusters away from the rest of the samples for endodermal
 differentiation.
+
+```{r}
+end_mat_df <- sample_df %>% 
+  filter((day == 4 & differentiation_process != "Ecto") | 
+           (day==7 & differentiation_process == "Ecto")) %>%
+  mutate(
+    metabolite = factor(metabolite),
+    day = as.numeric(as.character(day)),
+    differentiation_process = factor(differentiation_process) %>% relevel(ref = "Endo"),
+    cell_line = factor(cell_line) %>% relevel(ref = "L01"),
+  )
+```
 
 #### Significantly different metabolites in endodermal differentiation
 
