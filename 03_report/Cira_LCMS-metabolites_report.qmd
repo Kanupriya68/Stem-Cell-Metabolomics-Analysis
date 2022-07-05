@@ -53,7 +53,18 @@ library(umap)
 library(lme4)
 library(kableExtra)
 
-source("02_lcms_analysis/metabolite_base.R")
+source("../02_lcms_analysis/metabolite_base.R")
+
+qc_passed_metabolites <-
+  read.csv(file.path("../", data_dir, "detected_metabolites.csv"))
+
+sample_df <- sample_df %>%
+  filter_failing_metabolites() %>% 
+  group_by(metabolite) %>%
+  mutate(scaled_peak_area = scale(finalised_normalised_peak_area))%>%
+  filter(metabolite %in% qc_passed_metabolites$metabolite) %>% 
+  mutate(run=rep) %>% 
+  select(-rep)
 
 ```
 
@@ -124,16 +135,6 @@ investigated:  
 
 # Results
 
-```{r}
-#qc_passed_metabolites <-
-  #read.csv("C:/Users/kpandey/OneDrive - Cell and Gene Therapy Catapult/Documents/LCMS/output_files/detected_metabolites.csv")
-
-#sample_df <- read.csv("C:/Users/kpandey/OneDrive - Cell and Gene Therapy Catapult/Documents/LCMS/duplicate codes/cira_lcms_analysis/sample_df.csv") %>% 
-  #group_by(metabolite) %>% 
-  #mutate(scaled_peak_area = scale(finalised_normalised_peak_area))%>%
-  #filter(metabolite %in% qc_passed_metabolites$metabolite)
-
-```
 
 ## Starting material variability
 
