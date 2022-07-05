@@ -62,10 +62,10 @@ qc_passed_metabolites <-
 # These are samples which failed the QC checks
 excluded_lcds <-
   c(
-    "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
+    "X5 Ecto R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
     "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
     "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
-    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
+    "X5 Ecto R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
   )
 
 sample_df <- sample_df %>%
@@ -413,7 +413,7 @@ ann_df <-
 
 
 
-anno_colors <- list("Differentiation Process"=c("ECTO"="#0FA7A9","ENDO"="#7570B3","MESO"="#D95F02"),
+anno_colors <- list("Differentiation Process"=c("Ecto"="#0FA7A9","ENDO"="#7570B3","MESO"="#D95F02"),
                      "Cell line"=c("CL01"="#000000","L01"="#db0b85","QH01"="#0FA916","RCiB10"="#ffcd37"))
 
 pheatmap(
@@ -467,7 +467,7 @@ different metabolites are highlighted in
 @fig-signif-diff-metabolites-endoderm. From the UMAP representing the
 full LCMS data for the samples in two dimensions @fig-endo-umap, the
 QH01 cell line clusters away from the rest of the samples for endodermal
-differentiation.
+differentiation, particularly at the the start of the differentiation process.
 
 
 
@@ -480,7 +480,7 @@ endoderm_df <- end_mat_df %>%
   ungroup()
 m_endo <-
   lmer(
-    finalised_normalised_peak_area ~ 0 + metabolite + cell_line + 
+    scaled_peak_area ~ 0 + metabolite + cell_line + 
       metabolite:cell_line + (1 | run) +
       (1 | sample_name),
     data = endoderm_df,
@@ -556,6 +556,7 @@ matrix_df_endo <- sample_df %>%
     cell_line,
     day
   ) %>%
+  filter(cell_line != "Fresh Media") %>% 
   group_by(metabolite) %>%
   mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
   pivot_wider(
@@ -619,9 +620,30 @@ u_layout %>% left_join(sample_df) %>%
   theme(panel.border = element_rect(colour = "black", fill = NA),
         aspect.ratio = 1.0) -> p2
 
-ggarrange(p1, p2, labels=c("a) Endo differentiation coloured by day", "b) Endo differentiation coloured by cell line"), nrow = 1, ncol=2, hjust = 0, vjust=1, font.label = list(size=10))
+ggarrange(
+  p1,
+  p2,
+  labels = c(
+    "a) Endo differentiation coloured by day",
+    "b) Endo differentiation coloured by cell line"
+  ),
+  nrow = 1,
+  ncol = 2,
+  hjust = 0,
+  vjust = 1,
+  font.label = list(size = 10)
+)
 
 
+```
+
+```{r}
+# TODO calculate PCA on endo data and find metabolites which are explaining 
+# highest amount of variance
+
+# Maybe SVD
+
+# TODO Also could do the same for the other diff processes
 ```
 
 ### Ectoderm
@@ -639,7 +661,7 @@ differentiation.
 ```{r}
 #| cache: true
 ectoderm_df <- end_mat_df %>%
-  filter(differentiation_process == "ECTO", day==7) %>% 
+  filter(differentiation_process == "Ecto", day==7) %>% 
   ungroup()
 m_ecto <-
   lmer(
@@ -741,7 +763,7 @@ names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differentiation_process=="ECTO")%>%
+  filter(differentiation_process=="Ecto")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -923,10 +945,10 @@ generate more distinct cell lines on this LCMS panel.
 #pheat_df <- output_df %>%
 excluded_lcds <-
   c(
-    "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
+    "X5 Ecto R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
     "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
     "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
-    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
+    "X5 Ecto R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
   )
 
 filter_failing_metabolites <-
@@ -1026,7 +1048,7 @@ ann_df <-
            cell_line,`Day` = day ) %>%
   column_to_rownames("sample_name")
 
-anno_colors <- list("Differentiation Process"=c("ECTO"="#0FA7A9","ENDO"="#7570B3","MESO"="#D95F02","FRESH"="#ffffff"),
+anno_colors <- list("Differentiation Process"=c("Ecto"="#0FA7A9","ENDO"="#7570B3","MESO"="#D95F02","FRESH"="#ffffff"),
                      "Cell line"=c("CL01"="#000000","L01"="#db0b85","QH01"="#0FA916","RCiB10"="#ffcd37","FRESH"="#ffffff"),
                     "Day"=c("0"="#ffffff","1"="#fda5b4","3"="#ddaadd","4"="#669573","5"="#0F66A9","7"="#A91D0F"))
 
