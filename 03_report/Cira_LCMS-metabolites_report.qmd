@@ -53,7 +53,7 @@ library(umap)
 library(lme4)
 library(kableExtra)
 
-source("02_lcms_analysis/metabolite_base.R")
+source("../02_lcms_analysis/metabolite_base.R")
 
 ```
 
