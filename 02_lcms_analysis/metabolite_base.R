@@ -51,7 +51,7 @@ sample_df <- peaks_df %>%
                            "[A-Z][A-Z][0-9][0-9] |[A-Z][A-Z][a-z][A-Z][0-9][0] |[A-Z][0-9][0-9]"
                          )
                        )
-    ),
+    ) %>% str_trim(),
     rep = str_extract(sample_name, regex("R[0-9]")),
     dilution = str_extract(sample_name, regex("X[0-9]")),
     experiment_id = str_extract(experiment_id, regex("IND-EXP-[0-9]*")),
