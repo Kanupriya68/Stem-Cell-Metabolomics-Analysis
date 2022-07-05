@@ -639,9 +639,12 @@ ggarrange(
 
 ```{r}
 # TODO calculate PCA on endo data and find metabolites which are explaining 
-# highest amount of variance
+# highest amount of variance. Using the scaled_peak_area.
 
 # Maybe SVD
+
+# TODO Plot the metabolites as bar chart ordered by their contribution to
+# explained variance
 
 # TODO Also could do the same for the other diff processes
 ```
