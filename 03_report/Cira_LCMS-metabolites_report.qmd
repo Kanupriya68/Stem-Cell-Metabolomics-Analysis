@@ -56,16 +56,16 @@ library(kableExtra)
 source("../02_lcms_analysis/metabolite_base.R")
 
 qc_passed_metabolites <-
-  read.csv(file.path("../", data_dir, "detected_metabolites.csv"))
+  read.csv(file.path("../data", "detected_metabolites.csv"))
 
 
 # These are samples which failed the QC checks
 excluded_lcds <-
   c(
-    "X5 Ecto R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
+    "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
     "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
     "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
-    "X5 Ecto R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
+    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
   )
 
 sample_df <- sample_df %>%
@@ -413,7 +413,7 @@ ann_df <-
 
 
 
-anno_colors <- list("Differentiation Process"=c("Ecto"="#0FA7A9","ENDO"="#7570B3","MESO"="#D95F02"),
+anno_colors <- list("Differentiation Process"=c("Ecto"="#0FA7A9","ENDO"="#7570B3","Meso"="#D95F02"),
                      "Cell line"=c("CL01"="#000000","L01"="#db0b85","QH01"="#0FA916","RCiB10"="#ffcd37"))
 
 pheatmap(
@@ -668,7 +668,7 @@ ectoderm_df <- end_mat_df %>%
   ungroup()
 m_ecto <-
   lmer(
-    finalised_normalised_peak_area ~ 0 + metabolite + cell_line + 
+    scaled_peak_area ~ 0 + metabolite + cell_line + 
       metabolite:cell_line + (1 | run) +
       (1 | sample_name),
     data = ectoderm_df,
@@ -743,6 +743,7 @@ matrix_df_ecto <- sample_df %>%
     cell_line,
     day
   ) %>%
+  filter(cell_line != "Fresh Media") %>% 
   group_by(metabolite) %>%
   mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
   pivot_wider(
@@ -783,8 +784,42 @@ u_layout %>% left_join(sample_df) %>%
        y = "UMAP2") +
   #facet_wrap( ~ differentiation_process, ncol = 3) +
   theme(panel.border = element_rect(colour = "black", fill = NA),
-        aspect.ratio = 1.0)
+        aspect.ratio = 1.0) -> p1
 
+
+u_layout %>% left_join(sample_df) %>%
+  filter(differentiation_process=="Ecto")%>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = cell_line,
+    shape = as.factor(day),
+  ))  +
+  geom_point() +
+  theme_classic() +
+  scale_colour_brewer("Cell line", type="qual", palette=2)+
+  # scale_color_viridis_c("day") +
+  scale_shape("Day") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p2
+
+ggarrange(
+  p1,
+  p2,
+  labels = c(
+    "a) Ecto differentiation coloured by day",
+    "b) Ecto differentiation coloured by cell line"
+  ),
+  nrow = 1,
+  ncol = 2,
+  hjust = 0,
+  vjust = 1,
+  font.label = list(size = 10)
+)
 
 ```
 
@@ -803,11 +838,11 @@ ectodermal differentiation.
 ```{r}
 #| cache: true
 mesoderm_df <- end_mat_df %>%
-  filter(differentiation_process == "MESO") %>% 
+  filter(differentiation_process == "Meso") %>% 
   ungroup()
 m_meso <-
   lmer(
-    finalised_normalised_peak_area ~ 0 + metabolite + cell_line + 
+    scaled_peak_area ~ 0 + metabolite + cell_line + 
       metabolite:cell_line + (1 | run) +
       (1 | sample_name),
     data = mesoderm_df,
@@ -881,6 +916,7 @@ matrix_df_meso <- sample_df %>%
     cell_line,
     day
   ) %>%
+  filter(cell_line != "Fresh Media") %>% 
   group_by(metabolite) %>%
   mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
   pivot_wider(
@@ -904,7 +940,7 @@ names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differentiation_process=="MESO")%>%
+  filter(differentiation_process=="Meso")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -921,7 +957,43 @@ u_layout %>% left_join(sample_df) %>%
        y = "UMAP2") +
   #facet_wrap( ~ differentiation_process, ncol = 3) +
   theme(panel.border = element_rect(colour = "black", fill = NA),
-        aspect.ratio = 1.0)
+        aspect.ratio = 1.0) -> p1
+
+
+
+u_layout %>% left_join(sample_df) %>%
+  filter(differentiation_process=="Meso")%>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = cell_line,
+    shape = as.factor(day),
+  ))  +
+  geom_point() +
+  theme_classic() +
+  scale_colour_brewer("Cell line", type="qual", palette=2)+
+  # scale_color_viridis_c("day") +
+  scale_shape("Day") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p2
+
+ggarrange(
+  p1,
+  p2,
+  labels = c(
+    "a) Meso differentiation coloured by day",
+    "b) Meso differentiation coloured by cell line"
+  ),
+  nrow = 1,
+  ncol = 2,
+  hjust = 0,
+  vjust = 1,
+  font.label = list(size = 10)
+)
 
 
 ```
@@ -946,78 +1018,43 @@ generate more distinct cell lines on this LCMS panel.
 #| fig-height: 8
 #| fig-width: 15
 #pheat_df <- output_df %>%
-excluded_lcds <-
-  c(
-    "X5 Ecto R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
-    "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
-    "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
-    "X5 Ecto R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
-  )
-
-filter_failing_metabolites <-
-  function(df,
-           threshold_ret_time = 10,
-           threshold_ret_time_variance = 4.0,
-           signal_threshold=1.0) {
-    df %>% group_by(metabolite) %>%
-      mutate(
-        mean_metabolite_retention_time = mean(mean_retention_time, na.rm = T),
-        finalised_normalised_peak_area = ifelse(
-          below_blanks_threshold_flag |
-            # low_detectability_flag |
-            signal_noise_ratio < signal_threshold |
-            abs(mean_metabolite_retention_time - mean_retention_time) > threshold_ret_time |
-            (!is.na(retention_time_variance) & retention_time_variance > threshold_ret_time_variance),
-          0.0,
-          normalised_peak_area
-        )
-      )
-  }
-
-
 
 #Import sample df from metabolite_base and filter
-sample_df <-
-  filter_failing_metabolites(
-    sample_df,
-    threshold_ret_time = 120,
-    threshold_ret_time_variance = 10,
-    signal_threshold = 0.5
-  ) %>%
-  ungroup() %>%
-  mutate(cell_line = str_trim(cell_line), run = str_extract(lcms_experiment_id,regex("Run(.*)"))) %>%
-  filter(!(data_file %in% excluded_lcds))
+# TODO check what the thresholds are that we'll want to use for final report
+# sample_df <-
+#   filter_failing_metabolites(
+#     sample_df,
+#     threshold_ret_time = 120,
+#     threshold_ret_time_variance = 10,
+#     signal_threshold = 0.5
+#   )
 
 
 #Group sample df
-grouped_df <- sample_df%>%
-  filter(differentiation_process != "Pluri") %>%
-  group_by(metabolite,
-           experiment_id,
-           day,
-           differentiation_process,
-           cell_line) %>%
-  summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area)) %>%
-  mutate(cell_line = factor(
-    cell_line,
-    levels = c("RCiB10", "L01", "CL01", "QH01", "Fresh Media")
-  )) %>%
-  ungroup()
-
-#Filter grouped df and create final df for plotting
-s_df <- grouped_df %>%
-  filter(metabolite != "2-Isopropylmalic acid") %>%
-  filter(cell_line != "Fresh Media")
-
-
-#Create fresh media dataframe
-f_df <-
-  grouped_df %>% filter(metabolite != "2-Isopropylmalic acid") %>%
-  filter(cell_line == "Fresh Media", differentiation_process != "Pluri")
+# grouped_df <- sample_df %>%
+#   filter(differentiation_process != "Pluri",
+#          metabolite != "2-Isopropylmalic acid") %>%
+#   group_by(metabolite,
+#            experiment_id,
+#            day,
+#            differentiation_process,
+#            cell_line,
+#            sample_name) %>%
+#   summarise(mean_scaled_peak_area = mean(scaled_peak_area)) %>%
+#   mutate(cell_line = factor(
+#     cell_line,
+#     levels = c("RCiB10", "L01", "CL01", "QH01", "Fresh Media")
+#   )) %>%
+#   ungroup()
 
 #Create matrix for Heatmap
 
-clustering_mat <- sample_df %>%
+
+plot_df <- sample_df %>%
+  filter(differentiation_process != "Pluri",
+         metabolite != "2-Isopropylmalic acid") 
+
+clustering_mat <- plot_df %>%
   select(
     sample_name,
     metabolite,
@@ -1025,13 +1062,14 @@ clustering_mat <- sample_df %>%
     differentiation_process,
     cell_line
   ) %>%
+  ungroup() %>% 
   distinct() %>%
   group_by(metabolite) %>%
-  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
+  mutate(scaled_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
   pivot_wider(
     id_cols = sample_name,
     names_from = metabolite,
-    values_from = finalised_normalised_peak_area,
+    values_from = scaled_peak_area,
     values_fn = mean,
     values_fill = 0
   ) %>%
@@ -1041,19 +1079,42 @@ clustering_mat <- sample_df %>%
 
 #Create annotation dataframe
 ann_df <-
-  sample_df %>% distinct(sample_name, cell_line, differentiation_process, day) %>%
+  plot_df %>% 
+  ungroup() %>% 
+  distinct(sample_name, cell_line, differentiation_process, day) %>%
   mutate(
-    differentiation_process = str_replace(differentiation_process, "Fresh Media", "FRESH"),
-    cell_line = str_replace(cell_line, "Fresh Media", "FRESH"),
+    # differentiation_process = str_replace(differentiation_process, "Fresh Media", "FRESH"),
+    # cell_line = str_replace(cell_line, "Fresh Media", "FRESH"),
     day = as.character(replace_na(day, 0))
   ) %>%
   rename(`Differentiation Process` = differentiation_process, `Cell line` =
            cell_line,`Day` = day ) %>%
   column_to_rownames("sample_name")
 
-anno_colors <- list("Differentiation Process"=c("Ecto"="#0FA7A9","ENDO"="#7570B3","MESO"="#D95F02","FRESH"="#ffffff"),
-                     "Cell line"=c("CL01"="#000000","L01"="#db0b85","QH01"="#0FA916","RCiB10"="#ffcd37","FRESH"="#ffffff"),
-                    "Day"=c("0"="#ffffff","1"="#fda5b4","3"="#ddaadd","4"="#669573","5"="#0F66A9","7"="#A91D0F"))
+
+anno_colors <-
+  list(
+    "Differentiation Process" = c(
+      "Ecto" = "#0FA7A9",
+      "Endo" = "#7570B3",
+      "Meso" = "#D95F02"
+    ),
+    "Cell line" = c(
+      "CL01" = "#000000",
+      "L01" = "#db0b85",
+      "QH01" = "#0FA916",
+      "RCiB10" = "#ffcd37",
+      "Fresh Media" = "#ffffff"
+    ),
+    "Day" = c(
+      "0" = "#ffffff",
+      "1" = "#fda5b4",
+      "3" = "#ddaadd",
+      "4" = "#669573",
+      "5" = "#0F66A9",
+      "7" = "#A91D0F"
+    )
+  )
 
 
 pheatmap(
@@ -1071,7 +1132,7 @@ pheatmap(
   cellheight = 9,
   fontsize_row = 8,
   fontsize_number = 1,
-  show_colnames = FALSE
+  show_colnames = TRUE
 )
 
 
