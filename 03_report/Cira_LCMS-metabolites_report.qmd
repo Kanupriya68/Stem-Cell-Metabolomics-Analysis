@@ -142,7 +142,12 @@ The day 1 starting material from all cell lines is expected to be
 pluripotent. Using a mixed-effects model, @tbl-signif-diff-metabolites
 indicates that CL01 and RCiB10 are highly similar to L01, whilst the
 QH01 has a small number metabolites that are
-significantly different. This can be observed visually from
+significantly different. Despite the samples being from day one of the process,
+there are already observable differences between differentiation processes. 
+This is likely due to the addition of the differentiation media, as the cells
+will not have had enough time to start differentiating.
+
+This can be observed visually from
 @fig-signif-diff-metabolites and @fig-day_one_umap, which separates the
 QH01 cell line in particular as the most significantly different after
 clustering the samples hierarchically @fig-day-one-metabolites-heatmap.
@@ -307,13 +312,13 @@ u_layout %>% left_join(sample_df) %>%
   ggplot(aes(
     x = UMAP1,
     y = UMAP2,
-    colour = day,
+    colour = cell_line,
     shape = cell_line
   ))  +
   geom_point() +
   theme_classic() +
-  #scale_colour_brewer("day", type="", palette=2)+
-  scale_color_viridis_c("day") +
+  scale_colour_brewer("Cell line", type="qual", palette=2)+
+  # scale_color_viridis_c("day") +
   scale_shape("Cell line") +
   labs(x = "UMAP1",
        y = "UMAP2") +
