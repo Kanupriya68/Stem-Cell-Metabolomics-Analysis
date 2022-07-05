@@ -160,7 +160,8 @@ samples, and are therefore most likely to be pluripotency markers.
 
 
 
-starting_mat_df <- sample_df %>%filter(day == 1)%>%
+starting_mat_df <- sample_df %>%
+  filter(day == 1)%>%
   mutate(
     metabolite = factor(metabolite),
     day = as.numeric(as.character(day)),
