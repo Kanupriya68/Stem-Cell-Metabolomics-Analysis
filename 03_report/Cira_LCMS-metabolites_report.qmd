@@ -327,7 +327,7 @@ u_layout %>% left_join(sample_df) %>%
 
 ```{r}
 #| label: fig-day-one-metabolites-heatmap
-#| fig-cap: Heatmap indicating the normalised peak area for all samples. Metabolites (y axis) and samples (x axis) are ordered according to hierarchical clustering and annotated as per differenciation process, cell line for day one.
+#| fig-cap: Heatmap indicating the normalised peak area for all samples. Metabolites (y axis) and samples (x axis) are ordered according to hierarchical clustering and annotated as per differentiation process, cell line for day one.
 #| fig-height: 8
 #| fig-width: 8
 
@@ -377,11 +377,11 @@ sample_df_day1 <-
 
 #Group sample df
 grouped_df <- sample_df_day1%>%
-  filter(differenciation_process != "Pluri") %>%
+  filter(differentiation_process != "Pluri") %>%
   group_by(metabolite,
            experiment_id,
            day,
-           differenciation_process,
+           differentiation_process,
            cell_line) %>%
   summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area)) %>%
   mutate(cell_line = factor(
@@ -399,7 +399,7 @@ s_df <- grouped_df %>%
 #Create fresh media dataframe
 f_df <-
   grouped_df %>% filter(metabolite != "2-Isopropylmalic acid") %>%
-  filter(cell_line == "Fresh Media", differenciation_process != "Pluri")
+  filter(cell_line == "Fresh Media", differentiation_process != "Pluri")
 
 #Create matrix for Heatmap
 
@@ -408,7 +408,7 @@ clustering_mat <- sample_df_day1 %>%
     sample_name,
     metabolite,
     finalised_normalised_peak_area,
-    differenciation_process,
+    differentiation_process,
     cell_line
   ) %>%
   distinct() %>%
@@ -427,12 +427,12 @@ clustering_mat <- sample_df_day1 %>%
 
 #Create annotation dataframe
 ann_df <-
-  sample_df_day1 %>% distinct(sample_name, cell_line, differenciation_process) %>%
+  sample_df_day1 %>% distinct(sample_name, cell_line, differentiation_process) %>%
   mutate(
-    differenciation_process = str_replace(differenciation_process, "Fresh Media", "FRESH"),
+    differentiation_process = str_replace(differentiation_process, "Fresh Media", "FRESH"),
     cell_line = str_replace(cell_line, "Fresh Media", "FRESH")
   ) %>%
-  rename(`Differentiation Process` = differenciation_process, `Cell line` =
+  rename(`Differentiation Process` = differentiation_process, `Cell line` =
            cell_line) %>%
   column_to_rownames("sample_name")
 
@@ -473,12 +473,12 @@ the differentiation process.
 
 ```{r}
 end_mat_df <- sample_df %>% 
-  filter((day == 4 & differenciation_process != "ECTO") | 
-           (day==7 & differenciation_process == "ECTO")) %>%
+  filter((day == 4 & differentiation_process != "ECTO") | 
+           (day==7 & differentiation_process == "ECTO")) %>%
   mutate(
     metabolite = factor(metabolite),
     day = as.numeric(as.character(day)),
-    differenciation_process = factor(differenciation_process) %>% relevel(ref = "ENDO"),
+    differentiation_process = factor(differentiation_process) %>% relevel(ref = "ENDO"),
     cell_line = factor(cell_line) %>% relevel(ref = "L01"),
   )
 ```
@@ -499,7 +499,7 @@ differentiation.
 ```{r}
 #| cache: true
 endoderm_df <- end_mat_df %>%
-  filter(differenciation_process == "ENDO", day==4) %>% 
+  filter(differentiation_process == "ENDO", day==4) %>% 
   ungroup()
 m_endo <-
   lmer(
@@ -575,7 +575,7 @@ matrix_df_endo <- sample_df %>%
     sample_name,
     finalised_normalised_peak_area,
     metabolite,
-    differenciation_process,
+    differentiation_process,
     cell_line,
     day
   ) %>%
@@ -602,7 +602,7 @@ names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differenciation_process=="ENDO")%>%
+  filter(differentiation_process=="ENDO")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -617,7 +617,7 @@ u_layout %>% left_join(sample_df) %>%
   scale_shape("Cell line") +
   labs(x = "UMAP1",
        y = "UMAP2") +
-  #facet_wrap( ~ differenciation_process, ncol = 3) +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
   theme(panel.border = element_rect(colour = "black", fill = NA),
         aspect.ratio = 1.0)
 
@@ -639,7 +639,7 @@ differentiation.
 ```{r}
 #| cache: true
 ectoderm_df <- end_mat_df %>%
-  filter(differenciation_process == "ECTO", day==7) %>% 
+  filter(differentiation_process == "ECTO", day==7) %>% 
   ungroup()
 m_ecto <-
   lmer(
@@ -714,7 +714,7 @@ matrix_df_ecto <- sample_df %>%
     sample_name,
     finalised_normalised_peak_area,
     metabolite,
-    differenciation_process,
+    differentiation_process,
     cell_line,
     day
   ) %>%
@@ -741,7 +741,7 @@ names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differenciation_process=="ECTO")%>%
+  filter(differentiation_process=="ECTO")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -756,7 +756,7 @@ u_layout %>% left_join(sample_df) %>%
   scale_shape("Cell line") +
   labs(x = "UMAP1",
        y = "UMAP2") +
-  #facet_wrap( ~ differenciation_process, ncol = 3) +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
   theme(panel.border = element_rect(colour = "black", fill = NA),
         aspect.ratio = 1.0)
 
@@ -778,7 +778,7 @@ ectodermal differentiation.
 ```{r}
 #| cache: true
 mesoderm_df <- end_mat_df %>%
-  filter(differenciation_process == "MESO") %>% 
+  filter(differentiation_process == "MESO") %>% 
   ungroup()
 m_meso <-
   lmer(
@@ -852,7 +852,7 @@ matrix_df_meso <- sample_df %>%
     sample_name,
     finalised_normalised_peak_area,
     metabolite,
-    differenciation_process,
+    differentiation_process,
     cell_line,
     day
   ) %>%
@@ -879,7 +879,7 @@ names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differenciation_process=="MESO")%>%
+  filter(differentiation_process=="MESO")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -894,7 +894,7 @@ u_layout %>% left_join(sample_df) %>%
   scale_shape("Cell line") +
   labs(x = "UMAP1",
        y = "UMAP2") +
-  #facet_wrap( ~ differenciation_process, ncol = 3) +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
   theme(panel.border = element_rect(colour = "black", fill = NA),
         aspect.ratio = 1.0)
 
@@ -917,7 +917,7 @@ generate more distinct cell lines on this LCMS panel.
 
 ```{r}
 #| label: fig-all-sample-metabolites-heatmap
-#| fig-cap: Heatmap indicating the normalised peak area for all samples. Metabolites (y axis) and samples (x axis) are ordered according to hierarchical clustering and annotated as per differenciation process, cell line and days of experiment.
+#| fig-cap: Heatmap indicating the normalised peak area for all samples. Metabolites (y axis) and samples (x axis) are ordered according to hierarchical clustering and annotated as per differentiation process, cell line and days of experiment.
 #| fig-height: 8
 #| fig-width: 15
 #pheat_df <- output_df %>%
@@ -966,11 +966,11 @@ sample_df <-
 
 #Group sample df
 grouped_df <- sample_df%>%
-  filter(differenciation_process != "Pluri") %>%
+  filter(differentiation_process != "Pluri") %>%
   group_by(metabolite,
            experiment_id,
            day,
-           differenciation_process,
+           differentiation_process,
            cell_line) %>%
   summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area)) %>%
   mutate(cell_line = factor(
@@ -988,7 +988,7 @@ s_df <- grouped_df %>%
 #Create fresh media dataframe
 f_df <-
   grouped_df %>% filter(metabolite != "2-Isopropylmalic acid") %>%
-  filter(cell_line == "Fresh Media", differenciation_process != "Pluri")
+  filter(cell_line == "Fresh Media", differentiation_process != "Pluri")
 
 #Create matrix for Heatmap
 
@@ -997,7 +997,7 @@ clustering_mat <- sample_df %>%
     sample_name,
     metabolite,
     finalised_normalised_peak_area,
-    differenciation_process,
+    differentiation_process,
     cell_line
   ) %>%
   distinct() %>%
@@ -1016,13 +1016,13 @@ clustering_mat <- sample_df %>%
 
 #Create annotation dataframe
 ann_df <-
-  sample_df %>% distinct(sample_name, cell_line, differenciation_process, day) %>%
+  sample_df %>% distinct(sample_name, cell_line, differentiation_process, day) %>%
   mutate(
-    differenciation_process = str_replace(differenciation_process, "Fresh Media", "FRESH"),
+    differentiation_process = str_replace(differentiation_process, "Fresh Media", "FRESH"),
     cell_line = str_replace(cell_line, "Fresh Media", "FRESH"),
     day = as.character(replace_na(day, 0))
   ) %>%
-  rename(`Differentiation Process` = differenciation_process, `Cell line` =
+  rename(`Differentiation Process` = differentiation_process, `Cell line` =
            cell_line,`Day` = day ) %>%
   column_to_rownames("sample_name")
 
@@ -1069,7 +1069,7 @@ matrix_df <- sample_df %>%
     sample_name,
     finalised_normalised_peak_area,
     metabolite,
-    differenciation_process,
+    differentiation_process,
     cell_line,
     day
   ) %>%
@@ -1096,7 +1096,7 @@ names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(!differenciation_process=="Fresh Media")%>%
+  filter(!differentiation_process=="Fresh Media")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -1111,7 +1111,7 @@ u_layout %>% left_join(sample_df) %>%
   scale_shape("Cell line") +
   labs(x = "UMAP1",
        y = "UMAP2") +
-  facet_wrap( ~ differenciation_process, ncol = 3) +
+  facet_wrap( ~ differentiation_process, ncol = 3) +
   theme(panel.border = element_rect(colour = "black", fill = NA),
         aspect.ratio = 1.0)
 
@@ -1129,7 +1129,7 @@ u_layout %>% left_join(sample_df) %>%
 #| fig-height: 4
 
 u_layout %>% left_join(sample_df) %>%
-  filter(!differenciation_process=="Fresh Media")%>%
+  filter(!differentiation_process=="Fresh Media")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -1142,7 +1142,7 @@ u_layout %>% left_join(sample_df) %>%
   #scale_colour_brewer("Cell line", type="qual", palette=2)+
   scale_shape("Cell line") +
   scale_color_viridis_c("day") +
-  facet_grid(cell_line ~ differenciation_process) +
+  facet_grid(cell_line ~ differentiation_process) +
   labs(x = "UMAP1",
        y = "UMAP2") +
   theme(panel.border = element_rect(colour = "black", fill = NA),
