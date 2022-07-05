@@ -45,7 +45,7 @@ library(RPostgres)
 library(keyring)
 library(ggforce)
 library(ggrepel)
-
+library(ggpubr)
 library(viridis)
 library(pheatmap)
 library(RColorBrewer)
@@ -446,18 +446,6 @@ analysis can be performed for each differentiation process (endoderm,
 ectoderm and mesoderm) to assess the variability between cell lines in
 the differentiation process.
 
-
-### Endoderm
-
-Cell line CL01 indicated significant differences in endodermal
-differentiation to the baseline L01 while QH01 and RCiB10 are highly
-similar to L01, @tbl-signif-diff-metabolites-endo, significantly
-different metabolites are highlighted in
-@fig-signif-diff-metabolites-endoderm. From the UMAP representing the
-full LCMS data for the samples in two dimensions @fig-endo-umap, the
-QH01 cell line clusters away from the rest of the samples for endodermal
-differentiation.
-
 ```{r}
 end_mat_df <- sample_df %>% 
   filter((day == 4 & differentiation_process != "Ecto") | 
@@ -470,12 +458,25 @@ end_mat_df <- sample_df %>%
   )
 ```
 
+### Endoderm
+
+All cell lines demonstrated high levels of similarity within the endoderm 
+process, with only CL01 indicating any significant differences to the baseline 
+L01. In @tbl-signif-diff-metabolites-endo, significantly
+different metabolites are highlighted in
+@fig-signif-diff-metabolites-endoderm. From the UMAP representing the
+full LCMS data for the samples in two dimensions @fig-endo-umap, the
+QH01 cell line clusters away from the rest of the samples for endodermal
+differentiation.
+
+
+
 #### Significantly different metabolites in endodermal differentiation
 
 ```{r}
 #| cache: true
 endoderm_df <- end_mat_df %>%
-  filter(differentiation_process == "ENDO", day==4) %>% 
+  filter(differentiation_process == "Endo", day==4) %>% 
   ungroup()
 m_endo <-
   lmer(
@@ -578,7 +579,7 @@ names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differentiation_process=="ENDO")%>%
+  filter(differentiation_process=="Endo")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -595,7 +596,30 @@ u_layout %>% left_join(sample_df) %>%
        y = "UMAP2") +
   #facet_wrap( ~ differentiation_process, ncol = 3) +
   theme(panel.border = element_rect(colour = "black", fill = NA),
-        aspect.ratio = 1.0)
+        aspect.ratio = 1.0) -> p1
+
+
+u_layout %>% left_join(sample_df) %>%
+  filter(differentiation_process=="Endo")%>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = cell_line,
+    shape = as.factor(day),
+  ))  +
+  geom_point() +
+  theme_classic() +
+  scale_colour_brewer("Cell line", type="qual", palette=2)+
+  # scale_color_viridis_c("day") +
+  scale_shape("Day") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p2
+
+ggarrange(p1, p2, labels=c("a) Endo differentiation coloured by day", "b) Endo differentiation coloured by cell line"), nrow = 1, ncol=2, hjust = 0, vjust=1, font.label = list(size=10))
 
 
 ```
