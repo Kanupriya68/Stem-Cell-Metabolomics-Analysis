@@ -128,11 +128,11 @@ The biomarker is endodermal, mesodermal or ectodermal differentiation specific, 
 
 Results
 
-1.Starting material variability
+1.Hypotheses 1 : Starting material variability
 
-The day 1 starting material from all cell lines is expected to be pluripotent. Using a mixed-effects model, @tbl-signif-diff-metabolites indicates that CL01 and RCiB10 are highly similar to L01, whilst the QH01 has a small number metabolites that are significantly different. Despite the samples being from day one of the process, there are already observable differences between differentiation processes. This is likely due to the addition of the differentiation media, as the cells will not have had enough time to start differentiating.
+The day 1 starting material from all cell lines is expected to be pluripotent. Using a mixed-effects model, @tbl-signif-diff-metabolites indicates that CL01 and RCiB10 are highly similar to L01, whilst the QH01 has 10 metabolites that are significantly different. Despite the samples being from day one of the process, there are already observable differences between differentiation processes. This is likely due to the addition of the differentiation media, as the cells will not have had enough time to start differentiating.
 
-This can be observed visually from @fig-signif-diff-metabolites and @fig-day_one_umap, which separates the QH01 cell line in particular as the most significantly different after clustering the samples hierarchically @fig-day-one-metabolites-heatmap. Interestingly, the RCiB10 cell line is also somewhat distinct and the L01 and CL01 samples cluster together. This indicates that there are already significant differences in the metabolites at day 1 between samples. Metabolites which show up in warmer colours (e.g: Choline,Citrulline,Arginine) have a higher peak area for the associated samples, and are therefore most likely to be pluripotency markers.
+This can be observed visually from @fig-signif-diff-metabolites and @fig-day_one_umap, which separates the QH01 cell line in particular as the most significantly different after clustering the samples hierarchically @fig-day-one-metabolites-heatmap. Interestingly, the RCiB10 cell line is also somewhat distinct and the L01 and CL01 samples cluster together. This indicates that there are already significant differences in the metabolites at day 1 between samples. 
 
 Significantly different metabolites
 
@@ -399,7 +399,7 @@ pheatmap(
 
 
 
-2. Differentiated cell variability
+2.Hypotheses 2 : Differentiated cell variability
 
 To assess the ability of each cell line to differentiate, the same analysis can be performed for each differentiation process (endoderm, ectoderm and mesoderm) to assess the variability between cell lines in the differentiation process.
 
@@ -416,7 +416,7 @@ end_mat_df <- sample_df %>%
 
 Endoderm
 
-All cell lines demonstrated high levels of similarity within the endoderm process, with only CL01 indicating any significant differences to the baseline L01. In @tbl-signif-diff-metabolites-endo, significantly different metabolites are highlighted in @fig-signif-diff-metabolites-endoderm. From the UMAP representing the full LCMS data for the samples in two dimensions @fig-endo-umap, the QH01 cell line clusters away from the rest of the samples for endodermal differentiation, particularly at the the start of the differentiation process.
+All cell lines demonstrated high levels of similarity within the endoderm process, with only a few metabolites being significantly different to the baseline L01. In @tbl-signif-diff-metabolites-endo, significantly different metabolites are highlighted in @fig-signif-diff-metabolites-endoderm. From the UMAP representing the full LCMS data for the samples in two dimensions @fig-endo-umap, the QH01 cell line clusters away from the rest of the samples for endodermal differentiation, particularly at the the start of the differentiation process.
 
 Significantly different metabolites in endodermal differentiation
 
@@ -668,9 +668,14 @@ Significantly different metabolites in ectodermal differentiation
 
 {r}
 #| cache: true
+
+#samples_to_remove <- c("X5 ECTO R4 QH01 D7","X5 ECTO R3 QH01 D7")
+
 ectoderm_df <- end_mat_df %>%
-  filter(differentiation_process == "ECTO", day==7) %>% 
+  filter(differentiation_process == "ECTO", day==7) %>%
+  #filter(!sample_name == samples_to_remove)%>%
   ungroup()
+
 m_ecto <-
   lmer(
     scaled_peak_area ~ 0 + metabolite + cell_line + 
@@ -849,6 +854,22 @@ pca_df_ecto <- sample_df %>%
   ungroup() %>%
   column_to_rownames(var = "sample_name") %>%
   as.matrix()
+
+###Visulaize sample samples causing skewed PCA
+# fviz_pca_ind(pc_ecto, axes = c(1, 2), geom = c("point", "text"),
+#        label = "all", invisible = "none", labelsize = 4,
+#        col.ind = "contrib",
+#        gradiet.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+#        pointsize = 2, habillage = "none",
+#        addEllipses = FALSE, ellipse.level = 0.95,
+#        col.ind.sup = "blue", alpha.ind = 1,
+#        select.ind = list(name = NULL, cos2 = NULL, contrib = NULL),
+#        jitter = list(what = "label", width = NULL, height = NULL))
+
+# Remove samples causing PCA skewness
+samples_to_remove <- c("X5 ECTO R4 QH01 D7","X5 ECTO R3 QH01 D7")
+
+pca_df_ecto <- pca_df_ecto[!(row.names(pca_df_ecto) %in% samples_to_remove),]
 
 pca_df_ecto <- pca_df_ecto[ , which(apply(pca_df_ecto, 2, var) != 0)]
 
@@ -1089,6 +1110,22 @@ pca_df_meso <- sample_df %>%
   column_to_rownames(var = "sample_name") %>%
   as.matrix()
 
+##Visualize samples causing skewness n PCA
+# fviz_pca_ind(pc_meso, axes = c(1, 2), geom = c("point", "text"),
+#        label = "all", invisible = "none", labelsize = 4,
+#        col.ind = "contrib",
+#        gradiet.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+#        pointsize = 2, habillage = "none",
+#        addEllipses = FALSE, ellipse.level = 0.95,
+#        col.ind.sup = "blue", alpha.ind = 1,
+#        select.ind = list(name = NULL, cos2 = NULL, contrib = NULL),
+#        jitter = list(what = "label", width = NULL, height = NULL))
+
+##Remove samples causing skewness in PCA
+samples_to_remove <- c("X5 MESO R5 RCiB10 D1","X5 MESO R3 L01 D4")
+
+pca_df_meso <- pca_df_meso[!(row.names(pca_df_meso) %in% samples_to_remove),]
+
 pca_df_meso <- pca_df_meso[ , which(apply(pca_df_meso, 2, var) != 0)]
 
 # Maybe SVD
@@ -1096,6 +1133,8 @@ pca_df_meso <- pca_df_meso[ , which(apply(pca_df_meso, 2, var) != 0)]
 pc_meso <- prcomp(pca_df_meso,
              center = TRUE,
             scale. = TRUE)
+
+
 
 
 reference_df_meso <- data.frame(pc_meso$x) %>% rownames_to_column("sample_name") %>% 
@@ -1139,7 +1178,7 @@ reference_df_meso %>% ggplot(aes(x=PC1, y=PC2)) +
 
 fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 20)
 
-3. Combining all samples
+3.Hypotheses 3: Combining all samples
 
 Analysis was also performed on all samples from across the four cell lines and four differentiation processes. From this, a picture emerges of distinct clusters for each differentiation process, generally separating by cell line within that cluster (@fig-all-umap,@fig-day-umap and @fig-all-sample-metabolites-heatmap).
 
@@ -1499,16 +1538,16 @@ reference_df %>% ggplot(aes(x=PC1, y=PC2)) +
 
 fviz_contrib(pc, choice = "var", axes = 1:2, top = 20)
 
-4. Specific biomarkers in each differentiation process
+4.Hypotheses 4: Specific biomarkers in each differentiation process
 
-There are significantly different metabolites observed for endodermal and mesodermal differentiation process from linear mixed effect regression. Therefore, the null hypotheses is rejected and deems to further investigation, if these biomarkers behave identical across cell lines.
+There are significantly different metabolites observed for ectodermal and mesodermal differentiation process from linear mixed effect regression. Therefore, the null hypotheses is rejected and deems to further investigation, if these biomarkers behave identical across cell lines.
 
 {r}
 entire_df <- sample_df %>%
   mutate(
     metabolite = factor(metabolite),
     day = as.numeric(as.character(day)),
-    differentiation_process = factor(differentiation_process) %>% relevel(ref = "ECTO"))
+    differentiation_process = factor(differentiation_process) %>% relevel(ref = "ENDO"))
 m_hype4 <-
   lmer(
     scaled_peak_area ~ 0 + metabolite + differentiation_process + 
@@ -1570,7 +1609,9 @@ plot_df %>%
        y = "-log10 (P-value)") +
   theme_classic()
 
-Are biomarkers behaving identical across cell lines?
+Hypotheses 4.1 : Are biomarkers behaving identical across cell lines?
+
+Other than few biomarkers from cell line QH01, we found that biomarkers are behaving identical across cell lines.
 
 {r}
 entire_df <- sample_df %>%
@@ -1639,14 +1680,12 @@ plot_df %>%
 
 Conclusion
 
-The analysis performed here uses LCMS data from multiple biological replicates to examine if there are significant differences between cell lines within differentiation processes. If significant differences are observed between two cell lines for a given cell state (pluripotent, endoderm, mesoderm or ectoderm), that would lend support for sending samples from those cell lines for scRNA-seq.
+The analysis performed here uses LCMS data from multiple biological replicates to examine if biomarkers are differentiation process specific or cell line specific. If significant differences are observed between two cell lines for a given cell state (pluripotent, endoderm, mesoderm or ectoderm), that would lend support for sending samples from those cell lines for scRNA-seq.
 
-Throughout all the analyses, material from a given cell line is most similar to other material from the same cell line (i.e. the highest similarity is between biological replicates), with only a few exceptions. High similarity between biological replicates suggests high reproducibility of the biological process.
+Throughout all the analyses, material from a given cell line is most similar to other material from the same cell line (i.e. the highest similarity is between biological replicates), with only a few exceptions (eg.QH01 @fig-signif-diff-metabolites-hyp4.1) . High similarity between biological replicates suggests high reproducibility of the biological process.
 
 Analysis from the starting material (@tbl-signif-diff-metabolites, @fig-signif-diff-metabolites and @fig-day_one_umap) suggests that there are already significant differences between all cell lines, with the QH01 appearing especially different. In contrast, the RCiB10 and CL01 lines appear the most similar to L01, as expected.
 
 Across the differentiation processes, the QH01 line continues to appear different to the other cell lines. This effect is observed most strongly in the ectoderm differentiation process where the QH01 starting material already appears to be closer to the day 7, rather than day 1(@fig-ecto-umap) material from the other cell lines. There are also either a significant number of differentially expressed markers (interactions in the mixed-effects model) or a total difference from the other lines, for the other differentiation processes.
 
-The RCiB10 line also indicates more modest differences to the L01 and CL01 cell lines in mesodermal differentiation processes and CL01 appears to be different across all differentiation process, generally.
-
-Taken together, the results indicate that L01,CL01, RCiB10 and QH01 form three distinct groups, as expected. There are observed differences in every differentiation process and within the starting material.
+Taken together, the results indicate that L01,CL01, RCiB10 and QH01 form three distinct groups, as expected. There are observed differences in every differentiation process and within the starting material. For final day, cell line QH01 shows differences for ectodermal @tbl-signif-diff-metabolites-ecto differentiation process and all cell lines showcased differences for mesodermal differentiation process @tbl-signif-diff-metabolites-meso . 
