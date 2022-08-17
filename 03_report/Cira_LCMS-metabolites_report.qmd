@@ -46,7 +46,7 @@ library(keyring)
 library(ggforce)
 library(ggrepel)
 library(ggpubr)
-library(ggfortify)
+# library(ggfortify) # TODO remove
 library(viridis)
 library(pheatmap)
 library(RColorBrewer)
@@ -55,12 +55,14 @@ library(lme4)
 library(kableExtra)
 library(factoextra)
 library(FactoMineR)
-library(FELLA)
 library(KEGGREST)
 library(igraph)
 library(magrittr)
+library(omu)
+
         
 source("../02_lcms_analysis/metabolite_base.R")
+source("../src/kegg.R")
 
 qc_passed_metabolites <-
 read.csv(file.path("../data", "detected_metabolites.csv"))
@@ -84,9 +86,7 @@ mutate(scaled_peak_area = scale(finalised_normalised_peak_area))%>%
 filter(metabolite %in% qc_passed_metabolites$metabolite) %>% 
 mutate(run=rep) %>% 
 select(-rep) %>% 
-filter(!(data_file %in% excluded_lcds))%>%
-  rename(differentiation_process = differenciation_process)
-
+filter(!(data_file %in% excluded_lcds))
 ```
 
 # Introduction
@@ -112,53 +112,20 @@ of identifying additional characteristics of the cell state.
 
 # Hypotheses
 
-1.  There are no significant differences between cell lines within the
-    starting material (pluripotent) cell lines.  
-
-<!-- -->
-
-2.  There are no significant differences between cell lines for the
-    ectodermal, mesodermal and endodermal differentiation processes on
-    the final day.  
-
-<!-- -->
-
-3.  There are no significant differences throughout the ectodermal,
-    mesodermal and endodermal differentiation time course, in both
-    day-to-day comparisons across cell lines from differentiation
-    initiation, and day-to-day comparisons within an individual cell
-    line.  
-
-<!-- -->
-
-4.  There are no biomarkers that are specific to the individual
-    endodermal, mesodermal or ectodermal differentiation processes.  
-
-<!-- -->
-
-If 4. H0 is accepted, the following biomarker-specific hypothesis is
-investigated:  
-
-<!-- -->
-
-1.  The biomarker is not endodermal, mesodermal or ectodermal
-    differentiation specific, but is cell line specific instead.  
-
-<!-- -->
-
-If 4. H0 is rejected, the following biomarker-specific hypothesis is
-investigated:  
-
-<!-- -->
-
-1.  The biomarker is endodermal, mesodermal or ectodermal
-    differentiation specific, but behaves identical across cell lines. 
+1.  There are no significant differences at day 1 between the cell
+    lines.
+2.  There are no significant differences between cell lines on the final
+    day of each differentiation process.
+3.  There are no significant differences between the final day of each
+    differentiation process.
 
 # Results
 
-## 1.Hypotheses 1 : Starting material variability
+## Starting material variability
 
-The day 1 starting material from all cell lines is expected to be
+We began by testing for significant differences on the first day of the 
+differentiation process (i.e. testing hypothesis 1). The day 1 starting material
+from all cell lines is expected to be
 pluripotent. Using a mixed-effects model, @tbl-signif-diff-metabolites
 indicates that CL01 and RCiB10 are highly similar to L01, whilst the
 QH01 has 10 metabolites that are significantly different. Despite the
@@ -174,6 +141,9 @@ hierarchically @fig-day-one-metabolites-heatmap. Interestingly, the
 RCiB10 cell line is also somewhat distinct and the L01 and CL01 samples
 cluster together. This indicates that there are already significant
 differences in the metabolites at day 1 between samples.
+
+The findings refute hypothesis 1 as there are significant differences
+between the cell starting material for QH01.
 
 ### Significantly different metabolites
 
@@ -224,7 +194,6 @@ broom.mixed::tidy(m0) -> m0_summary
 ```{r}
 #| label: tbl-signif-diff-metabolites
 #| tbl-cap: "Results from the mixed-effects model based on the starting material (D1) cells, with the L01 cell line as a baseline. The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05."
-
 m0_sum_df <- m0_summary %>% 
   mutate(metabolite = str_extract(term, regex("metabolite(.*):")),
          cell_line = str_extract(term, regex("cell_line(.*)")))%>%
@@ -275,8 +244,53 @@ plot_df %>%
   labs(x = "Estimate",
        y = "-log10 (P-value)") +
   theme_classic()
+```
 
+```{r}
+library(FELLA)
+default_compounds <- compound_df %>% distinct(metabolite) %>% 
+  left_join(get_kegg_ids(con)) %>% pull(kegg_id)
+# Run this once
+g <- buildGraphFromKEGGREST(filter.path = default_compounds)
+buildDataFromGraph(g, internalDir = F, databaseDir = file.path("data/fella_graph"))
 
+# Load the KEGG data (requires completion of above)
+kegg_data <- loadKEGGdata(
+  databaseDir = tail(listInternalDatabases(), 1),
+  internalDir = TRUE,
+  loadMatrix = NULL
+)
+
+determine_enriched_pathways <- function(test_df){
+  test_df %>% left_join(get_kegg_ids(con)) %>% 
+      pull(kegg_id) -> test_compounds
+  fella_analysis <- defineCompounds(compounds = test_compounds,
+                                    compoundsBackground = default_compounds,
+                                    data = kegg_data)
+  fella_analysis <- runDiffusion(object = fella_analysis,
+               approx = "normality",
+               data = kegg_data)
+  fella_analysis <- enrich(
+    compounds = test_compounds, 
+    compoundsBackground = default_compounds,
+    method = "diffusion", 
+    approx = "normality", 
+    data = kegg_data)
+}
+metabolite_df <- plot_df %>% distinct(metabolite) %>% left_join(get_kegg_ids(con)) %>%
+  rename(KEGG = kegg_id)
+# plot_df %>% group_by(cell_line) %>% 
+#   group_map(.~ 
+test_df <- plot_df %>% filter(cell_line == "QH01", p.value < 0.05)
+plot(x = fella_analysis, 
+    method = "diffusion", 
+    main = "FELLA test analaysis", 
+    threshold = 0.5, 
+    data = kegg_data)
+
+## Old analysis
+
+assign_hierarchy(count_data=metabolite_df, identifier = "KEGG", keep_unknowns = TRUE)
 
 ```
 
@@ -419,7 +433,7 @@ ann_df <-
 
 
 
-anno_colors <- list("Differentiation Process"=c("ECTO"="#0FA7A9","ENDO"="#7570B3","MESO"="#D95F02"),
+anno_colors <- list("Differentiation Process"=c("Ecto"="#0FA7A9","Endo"="#7570B3","Meso"="#D95F02"),
                     "Cell line"=c("CL01"="#000000","L01"="#db0b85","QH01"="#0FA916","RCiB10"="#ffcd37"))
 
 pheatmap(
@@ -445,21 +459,22 @@ pheatmap(
 
 ```
 
-## 2.Hypotheses 2 : Differentiated cell variability
+## Differentiated cell variability
 
 To assess the ability of each cell line to differentiate, the same
 analysis can be performed for each differentiation process (endoderm,
-ectoderm and mesoderm) to assess the variability between cell lines in
-the differentiation process.
+ectoderm and mesoderm). Assessing for significant differences between
+cell lines on the final day of differentiation tests hypothesis 2.
+Excluding the cell line as a factor investigates hypothesis 3.
 
 ```{r}
 end_mat_df <- sample_df %>% 
-  filter((day == 4 & differentiation_process != "ECTO") | 
-           (day==7 & differentiation_process == "ECTO")) %>%
+  filter((day == 4 & differentiation_process != "Ecto") | 
+           (day==7 & differentiation_process == "Ecto")) %>%
   mutate(
     metabolite = factor(metabolite),
     day = as.numeric(as.character(day)),
-    differentiation_process = factor(differentiation_process) %>% relevel(ref = "ENDO"),
+    differentiation_process = factor(differentiation_process) %>% relevel(ref = "Endo"),
     cell_line = factor(cell_line) %>% relevel(ref = "L01"),
   )
 ```
@@ -481,7 +496,7 @@ process.
 ```{r}
 #| cache: true
 endoderm_df <- end_mat_df %>%
-  filter(differentiation_process == "ENDO", day==4) %>% 
+  filter(differentiation_process == "Endo", day==4) %>% 
   ungroup()
 m_endo <-
   lmer(
@@ -582,7 +597,7 @@ names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differentiation_process=="ENDO")%>%
+  filter(differentiation_process=="Endo")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -603,7 +618,7 @@ u_layout %>% left_join(sample_df) %>%
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differentiation_process=="ENDO")%>%
+  filter(differentiation_process=="Endo")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -659,7 +674,7 @@ pca_df_endo <- sample_df %>%
     cell_line,
     day
   ) %>%
-  filter(cell_line != "Fresh Media", differentiation_process == "ENDO") %>% 
+  filter(cell_line != "Fresh Media", differentiation_process == "Endo") %>% 
   group_by(metabolite) %>%
   mutate(scaled_peak_area = replace_na(scaled_peak_area, 0)) %>%
   pivot_wider(
@@ -692,7 +707,7 @@ outlier_df <- reference_df %>% filter(PC2 > 9 | PC2 < -10) %>% distinct(PC1, PC2
 loadings_df <- get_pca_var(pc)$coord %>% data.frame() %>% rownames_to_column("metabolite") %>% 
   mutate(normalised_contribution = sqrt(Dim.1 ^ 2 + Dim.2 ^2)) %>% 
   arrange(desc(abs(normalised_contribution))) %>% head(10)
-pca_scaling <- 1
+pca_scaling <- 4
 
 reference_df %>% ggplot(aes(x=PC1, y=PC2)) + 
   geom_point(aes(colour=day, shape=cell_line))+
@@ -739,10 +754,10 @@ differentiation.
 ```{r}
 #| cache: true
 
-#samples_to_remove <- c("X5 ECTO R4 QH01 D7","X5 ECTO R3 QH01 D7")
+#samples_to_remove <- c("X5 Ecto R4 QH01 D7","X5 Ecto R3 QH01 D7")
 
 ectoderm_df <- end_mat_df %>%
-  filter(differentiation_process == "ECTO", day==7) %>%
+  filter(differentiation_process == "Ecto", day==7) %>%
   #filter(!sample_name == samples_to_remove)%>%
   ungroup()
 
@@ -844,7 +859,7 @@ names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differentiation_process=="ECTO")%>%
+  filter(differentiation_process=="Ecto")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -865,7 +880,7 @@ u_layout %>% left_join(sample_df) %>%
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differentiation_process=="ECTO")%>%
+  filter(differentiation_process=="Ecto")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -915,7 +930,7 @@ pca_df_ecto <- sample_df %>%
     cell_line,
     day
   ) %>%
-  filter(cell_line != "Fresh Media", differentiation_process == "ECTO") %>% 
+  filter(cell_line != "Fresh Media", differentiation_process == "Ecto") %>% 
   group_by(metabolite) %>%
   mutate(scaled_peak_area = replace_na(scaled_peak_area, 0)) %>%
   pivot_wider(
@@ -1010,7 +1025,7 @@ ectodermal differentiation.
 ```{r}
 #| cache: true
 mesoderm_df <- end_mat_df %>%
-  filter(differentiation_process == "MESO") %>% 
+  filter(differentiation_process == "Meso") %>% 
   ungroup()
 m_meso <-
   lmer(
@@ -1109,7 +1124,7 @@ names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differentiation_process=="MESO")%>%
+  filter(differentiation_process=="Meso")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -1131,7 +1146,7 @@ u_layout %>% left_join(sample_df) %>%
 
 
 u_layout %>% left_join(sample_df) %>%
-  filter(differentiation_process=="MESO")%>%
+  filter(differentiation_process=="Meso")%>%
   mutate(day = ifelse(is.na(day), 0, day)) %>%
   ggplot(aes(
     x = UMAP1,
@@ -1182,7 +1197,7 @@ pca_df_meso <- sample_df %>%
     cell_line,
     day
   ) %>%
-  filter(cell_line != "Fresh Media", differentiation_process == "MESO") %>% 
+  filter(cell_line != "Fresh Media", differentiation_process == "Meso") %>% 
   group_by(metabolite) %>%
   mutate(scaled_peak_area = replace_na(scaled_peak_area, 0)) %>%
   pivot_wider(
@@ -1266,7 +1281,64 @@ reference_df_meso %>% ggplot(aes(x=PC1, y=PC2)) +
 fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 20)
 ```
 
-## 3.Hypotheses 3: Combining all samples
+### Variability between differentiation processes
+
+By ignoring the differences between cell lines, we can test for significant
+differences between the differentiation processes themselves (i.e. testing
+hypothesis 3). To do so, a mixed-effect model is created that takes into
+account the 
+
+```{r}
+#| cache: true
+
+diff_process_df <- end_mat_df %>% 
+  bind_rows(sample_df %>% filter(day == 1) %>% 
+              mutate(differentiation_process = "Pluri")) %>% ungroup() %>% 
+  mutate(differentiation_process = factor(differentiation_process) %>% 
+           relevel(ref = "Pluri"))
+m_meso <-
+  lmer(
+    scaled_peak_area ~ 0 + metabolite + (1 | run) + differentiation_process + 
+      differentiation_process:metabolite + 
+      (1 | sample_name),
+    data = diff_process_df,
+    control = customControl
+  )
+broom.mixed::tidy(m_meso) -> diff_process_sum #%>% filter(!str_detect(term, "gene_name"))
+```
+
+```{r}
+#| label: tbl-signif-diff-metabolites-meso
+#| tbl-cap: "Results from the mixed-effects model on all fully differentiated cells, with the pluripotent cells as a baseline.The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05."
+
+diff_process_sum_df <- diff_process_sum %>% 
+  mutate(metabolite = str_extract(term, regex("metabolite(.*):")),
+          diff_process = str_extract(term, regex("differentiation_process(.*)"))) %>%
+  mutate(diff_process = str_replace(diff_process, "differentiation_process", ""),
+         metabolite = str_replace(metabolite, "metabolite",""))
+
+diff_process_sum_df %>% 
+  filter(!is.na(metabolite),
+         !is.na(diff_process)) %>% 
+  group_by(diff_process) %>%
+  summarise(Total_significantly_different_metabolites=sum(p.value<0.05)) %>% 
+  rename(
+    `Differentiation process` = diff_process, 
+    # `Effect estimate`=estimate,
+    `Total significantly different metabolites` = Total_significantly_different_metabolites,
+    # `T-statistic` = statistic,
+  ) %>% 
+  kable(booktabs=T, digits=3) %>% 
+  kable_styling()
+
+```
+
+```{r}
+get_kegg_ids(con)
+```
+
+
+### Combining all samples
 
 Analysis was also performed on all samples from across the four cell
 lines and four differentiation processes. From this, a picture emerges
@@ -1322,8 +1394,6 @@ ann_df <-
   ungroup() %>% 
   distinct(sample_name, cell_line, differentiation_process, day) %>%
   mutate(
-    differentiation_process = str_replace(differentiation_process, "Fresh Media", "FRESH"),
-    cell_line = str_replace(cell_line, "Fresh Media", "FRESH"),
     day = as.character(replace_na(day, 0))
   ) %>%
   rename(`Differentiation Process` = differentiation_process, `Cell line` =
@@ -1334,10 +1404,10 @@ ann_df <-
 anno_colors <-
   list(
     "Differentiation Process" = c(
-      "ECTO" = "#0FA7A9",
-      "ENDO" = "#7570B3",
-      "FRESH" = "#ffffff",
-      "MESO" = "#D95F02"
+      "Ecto" = "#0FA7A9",
+      "Endo" = "#7570B3",
+      "Fresh Media" = "#ffffff",
+      "Meso" = "#D95F02"
       
     ),
     "Cell line" = c(
@@ -1345,7 +1415,7 @@ anno_colors <-
       "L01" = "#db0b85",
       "QH01" = "#0FA916",
       "RCiB10" = "#ffcd37",
-      "FRESH" = "#ffffff"
+      "Fresh Media" = "#ffffff"
     ),
     "Day" = c(
       "0" = "#ffffff",
@@ -1653,7 +1723,7 @@ entire_df <- sample_df %>%
   mutate(
     metabolite = factor(metabolite),
     day = as.numeric(as.character(day)),
-    differentiation_process = factor(differentiation_process) %>% relevel(ref = "ENDO"))
+    differentiation_process = factor(differentiation_process) %>% relevel(ref = "Endo"))
 m_hype4 <-
   lmer(
     scaled_peak_area ~ 0 + metabolite + differentiation_process + 
