@@ -89,6 +89,36 @@ select(-rep) %>%
 filter(!(data_file %in% excluded_lcds))
 ```
 
+```{r}
+library(FELLA)
+default_compounds <- compound_df %>% distinct(metabolite) %>% 
+  left_join(get_kegg_ids(con)) %>% pull(kegg_id)
+database_path <- file.path("data/fella_graph")
+
+# Run this once
+if(!dir.exists(database_path)){
+  g <- buildGraphFromKEGGREST(filter.path = default_compounds)
+  buildDataFromGraph(g, internalDir = F, databaseDir = database_path)
+}
+
+# Load the KEGG data (requires completion of above)
+kegg_data <- loadKEGGdata(
+  databaseDir = database_path,
+  internalDir = F,
+  loadMatrix = c("diffusion", "pagerank")
+)
+
+determine_enriched_pathways <- function(test_df){
+  fella_analysis <- enrich(
+    compounds = test_compounds, 
+    compoundsBackground = default_compounds,
+    method = "diffusion", 
+    approx = "simulation", 
+    data = kegg_data)
+}
+```
+
+
 # Introduction
 
 Our collaborative project with Prof. Yamanaka's group at the Center of
@@ -247,36 +277,6 @@ plot_df %>%
 ```
 
 ```{r}
-library(FELLA)
-default_compounds <- compound_df %>% distinct(metabolite) %>% 
-  left_join(get_kegg_ids(con)) %>% pull(kegg_id)
-# Run this once
-g <- buildGraphFromKEGGREST(filter.path = default_compounds)
-buildDataFromGraph(g, internalDir = F, databaseDir = file.path("data/fella_graph"))
-
-# Load the KEGG data (requires completion of above)
-kegg_data <- loadKEGGdata(
-  databaseDir = tail(listInternalDatabases(), 1),
-  internalDir = TRUE,
-  loadMatrix = NULL
-)
-
-determine_enriched_pathways <- function(test_df){
-  test_df %>% left_join(get_kegg_ids(con)) %>% 
-      pull(kegg_id) -> test_compounds
-  fella_analysis <- defineCompounds(compounds = test_compounds,
-                                    compoundsBackground = default_compounds,
-                                    data = kegg_data)
-  fella_analysis <- runDiffusion(object = fella_analysis,
-               approx = "normality",
-               data = kegg_data)
-  fella_analysis <- enrich(
-    compounds = test_compounds, 
-    compoundsBackground = default_compounds,
-    method = "diffusion", 
-    approx = "normality", 
-    data = kegg_data)
-}
 metabolite_df <- plot_df %>% distinct(metabolite) %>% left_join(get_kegg_ids(con)) %>%
   rename(KEGG = kegg_id)
 # plot_df %>% group_by(cell_line) %>% 
@@ -285,12 +285,14 @@ test_df <- plot_df %>% filter(cell_line == "QH01", p.value < 0.05)
 plot(x = fella_analysis, 
     method = "diffusion", 
     main = "FELLA test analaysis", 
-    threshold = 0.5, 
+    threshold = 0.01, 
     data = kegg_data)
 
-## Old analysis
-
-assign_hierarchy(count_data=metabolite_df, identifier = "KEGG", keep_unknowns = TRUE)
+fella_res_df <- generateResultsTable(
+    object = fella_analysis, 
+    method = "diffusion", 
+    threshold =1.0, 
+    data = kegg_data)
 
 ```
 
