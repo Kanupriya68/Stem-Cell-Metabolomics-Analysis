@@ -58,7 +58,6 @@ library(FactoMineR)
 library(KEGGREST)
 library(igraph)
 library(magrittr)
-library(omu)
 
         
 source("../02_lcms_analysis/metabolite_base.R")
@@ -90,6 +89,7 @@ filter(!(data_file %in% excluded_lcds))
 ```
 
 ```{r}
+# Load FELLA library and associated data
 library(FELLA)
 default_compounds <- compound_df %>% distinct(metabolite) %>% 
   left_join(get_kegg_ids(con)) %>% pull(kegg_id)
