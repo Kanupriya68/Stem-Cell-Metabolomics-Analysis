@@ -62,6 +62,7 @@ library(magrittr)
         
 source("../02_lcms_analysis/metabolite_base.R")
 source("../src/kegg.R")
+source("../src/fella_funcs.R")
 
 qc_passed_metabolites <-
 read.csv(file.path("../data", "detected_metabolites.csv"))
@@ -90,32 +91,14 @@ filter(!(data_file %in% excluded_lcds))
 
 ```{r}
 # Load FELLA library and associated data
-library(FELLA)
-default_compounds <- compound_df %>% distinct(metabolite) %>% 
-  left_join(get_kegg_ids(con)) %>% pull(kegg_id)
+default_compounds <- compound_df %>% 
+  distinct(metabolite) %>%
+  left_join(get_kegg_ids(con)) %>% 
+  pull(kegg_id)
 database_path <- file.path("data/fella_graph")
+kegg_data <- load_fella_database(database_path = database_path,
+                                default_compounds = default_compounds)
 
-# Run this once
-if(!dir.exists(database_path)){
-  g <- buildGraphFromKEGGREST(filter.path = default_compounds)
-  buildDataFromGraph(g, internalDir = F, databaseDir = database_path)
-}
-
-# Load the KEGG data (requires completion of above)
-kegg_data <- loadKEGGdata(
-  databaseDir = database_path,
-  internalDir = F,
-  loadMatrix = c("diffusion", "pagerank")
-)
-
-determine_enriched_pathways <- function(test_df){
-  fella_analysis <- enrich(
-    compounds = test_compounds, 
-    compoundsBackground = default_compounds,
-    method = "diffusion", 
-    approx = "simulation", 
-    data = kegg_data)
-}
 ```
 
 
@@ -178,10 +161,7 @@ between the cell starting material for QH01.
 ### Significantly different metabolites
 
 ```{r}
-
 #| cache: true
-
-
 
 starting_mat_df <- sample_df %>%
   filter(day == 1)%>%
@@ -277,22 +257,69 @@ plot_df %>%
 ```
 
 ```{r}
-metabolite_df <- plot_df %>% distinct(metabolite) %>% left_join(get_kegg_ids(con)) %>%
+metabolite_df <-
+  plot_df %>% distinct(metabolite) %>% left_join(get_kegg_ids(con)) %>%
   rename(KEGG = kegg_id)
-# plot_df %>% group_by(cell_line) %>% 
-#   group_map(.~ 
-test_df <- plot_df %>% filter(cell_line == "QH01", p.value < 0.05)
-plot(x = fella_analysis, 
-    method = "diffusion", 
-    main = "FELLA test analaysis", 
-    threshold = 0.01, 
-    data = kegg_data)
+# plot_df %>% group_by(cell_line) %>%
+#   group_map(.~
+metabolite_df
+test_df <-
+  plot_df %>% filter(cell_line == "QH01", p.value < 0.05) %>% left_join(get_kegg_ids(con))
 
-fella_res_df <- generateResultsTable(
-    object = fella_analysis, 
-    method = "diffusion", 
-    threshold =1.0, 
-    data = kegg_data)
+# plot(
+#   x = fella_analysis,
+#   method = "diffusion",
+#   main = "FELLA test analaysis",
+#   threshold = 0.01,
+#   data = kegg_data
+# )
+
+fella_analysis <-
+  determine_enriched_pathways(
+    test_df = test_df,
+    default_compounds = default_compounds,
+    kegg_data = kegg_data,
+    method = "diffusion"
+  )
+
+fella_graph <- get_analysis_igraph(fella_analysis=fella_analysis, kegg_data=kegg_data, threshold=0.05)
+
+# fella_layout <- igraph::layout.davidson.harel(fella_graph) #create a circular layout
+
+# fella_graph$layout <- fella_layout #store layout as a graph attribute
+
+
+#another gotcha is that ig2ggplot needs both vertex names and vertex labels. 
+#as of now you just have vertex names. 
+# V(fella_graph)$label = V(fella_graph)$name #store label as a vertex attrbute
+edit_pathway_df <- data.frame(V(fella_graph)$label, V(fella_graph)$name)
+names(edit_pathway_df) <- c("label", "name")
+edit_pathway_df <-
+  edit_pathway_df %>% mutate(
+    pathway_module = ifelse(str_starts(name, "M|P"), label, no = NA),
+    compound_type = case_when(str_starts(name, "M") ~ "module",
+                     str_starts(name, "P") ~ "pathway",
+                     str_starts(name, "C") ~ "compound", 
+                     str_starts(name, "R") ~ "reaction",
+                     TRUE~"enzyme")
+  )
+V(fella_graph)$pathway_module <- edit_pathway_df$pathway_module
+V(fella_graph)$compound_type <- edit_pathway_df$compound_type
+
+library(igraph)
+library(ggraph)
+ggraph(fella_graph)+ 
+  geom_edge_diagonal() +
+  geom_node_label(aes(label=pathway_module), repel=TRUE) +
+  geom_node_point(aes(shape=compound_type, colour=compound_type)) +
+  theme_void() + 
+  scale_colour_brewer(type="qual", palette=2)
+ggplot(fella_graph)
+ig2ggplot(fella_graph, 
+                      dfOnly = FALSE, 
+                      labels = FALSE, 
+                      metab = TRUE ) + 
+    theme(legend.position = 'none')
 
 ```
 
