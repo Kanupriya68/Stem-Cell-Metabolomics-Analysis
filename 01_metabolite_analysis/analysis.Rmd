@@ -168,6 +168,27 @@ peaks_df %>%
 
 # Retention time summary
 
+## Retention time deviation in internal standard
+
+```{r rettimecontrol,  fig.height=8, fig.width=20, fig.cap="Reference standard, 2-Isopropylmalic acid, retention time for each sample, plotted in order of when each sample was run. The colour indicates the sample type."}
+peaks_df %>%
+  filter(metabolite == "2-Isopropylmalic acid",
+         !sample_name %in% new_Worklist_target,
+         sample_type %in% c("sample", "QC")) %>% 
+         
+  ggplot(aes(x=run_number, y=mean_retention_time, shape=factor(sample_type))) +
+  geom_point(aes(colour=factor(sample_type)), size=8) +
+  geom_label_repel(data=labelled_samples, aes(label=sample_name))  +
+  scale_shape_manual("", values=c(15, 18, 17, 16)) +
+  scale_color_manual("", values=c('#6de37d','#de6f6f', '#3498eb', '#de7cc5'))+
+  theme_classic() +
+  xlab("Run number") +
+  ylab("Retention time") + 
+  facet_grid(.~lcms_experiment_id)
+  # coord_cartesian(ylim=c(0, 500000))
+  
+```
+
 ## Retention time heatmaps
 
 Heat map showing the retention time deviation using the updated method in seconds, for all metabolites passing quality control checks.
