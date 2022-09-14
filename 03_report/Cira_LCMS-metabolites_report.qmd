@@ -262,7 +262,7 @@ metabolite_df <-
   rename(KEGG = kegg_id)
 # plot_df %>% group_by(cell_line) %>%
 #   group_map(.~
-metabolite_df
+# metabolite_df
 test_df <-
   plot_df %>% filter(cell_line == "QH01", p.value < 0.05) %>% left_join(get_kegg_ids(con))
 
@@ -314,12 +314,12 @@ ggraph(fella_graph)+
   geom_node_point(aes(shape=compound_type, colour=compound_type)) +
   theme_void() + 
   scale_colour_brewer(type="qual", palette=2)
-ggplot(fella_graph)
-ig2ggplot(fella_graph, 
-                      dfOnly = FALSE, 
-                      labels = FALSE, 
-                      metab = TRUE ) + 
-    theme(legend.position = 'none')
+# ggplot(fella_graph)
+# ig2ggplot(fella_graph, 
+#                       dfOnly = FALSE, 
+#                       labels = FALSE, 
+#                       metab = TRUE ) + 
+#     theme(legend.position = 'none')
 
 ```
 
@@ -765,7 +765,7 @@ reference_df %>% ggplot(aes(x=PC1, y=PC2)) +
 #Plot the metabolites as bar chart ordered by their contribution to
 # explained variance
 
-fviz_contrib(pc, choice = "var", axes = 1:2, top = 20)
+fviz_contrib(pc, choice = "var", axes = 1:2, top = 20) + theme_classic()
 ```
 
 ### Ectoderm
@@ -1009,7 +1009,7 @@ loadings_df <- get_pca_var(pc_ecto)$coord %>% data.frame() %>% rownames_to_colum
   mutate(normalised_contribution = sqrt(Dim.1 ^ 2 + Dim.2 ^2)) %>% 
   arrange(desc(abs(normalised_contribution))) %>% head(10)
 
-pca_scaling <- 1
+pca_scaling <- 6
 
 reference_df_ecto %>% ggplot(aes(x=PC1, y=PC2)) + 
   geom_point(aes(colour=day, shape=cell_line))+
@@ -1036,7 +1036,7 @@ reference_df_ecto %>% ggplot(aes(x=PC1, y=PC2)) +
 #Plot the metabolites as bar chart ordered by their contribution to
 # explained variance
 
-fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 20)
+fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 12) + theme_classic()
 ```
 
 ### Mesoderm
@@ -1278,7 +1278,7 @@ loadings_df <- get_pca_var(pc_meso)$coord %>% data.frame() %>% rownames_to_colum
   mutate(normalised_contribution = sqrt(Dim.1 ^ 2 + Dim.2 ^2)) %>% 
   arrange(desc(abs(normalised_contribution))) %>% head(10)
 
-pca_scaling <- 1
+pca_scaling <- 4
 
 reference_df_meso %>% ggplot(aes(x=PC1, y=PC2)) + 
   geom_point(aes(colour=day, shape=cell_line))+
@@ -1307,7 +1307,7 @@ reference_df_meso %>% ggplot(aes(x=PC1, y=PC2)) +
 
 #Plot the metabolites as bar chart ordered by their contribution to explained variance
 
-fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 20)
+fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 15) + theme_classic()
 ```
 
 ### Variability between differentiation processes
@@ -1361,11 +1361,6 @@ diff_process_sum_df %>%
   kable_styling()
 
 ```
-
-```{r}
-get_kegg_ids(con)
-```
-
 
 ### Combining all samples
 
