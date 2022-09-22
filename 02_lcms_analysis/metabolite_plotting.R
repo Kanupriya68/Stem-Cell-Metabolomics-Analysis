@@ -18,7 +18,8 @@ excluded_lcds <-
     "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
     "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
     "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
-    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
+    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd",
+    "X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd"# Possible missing 2-isoprop?
   )
 #Import sample df from metabolite_base and filter
 sample_df <-
