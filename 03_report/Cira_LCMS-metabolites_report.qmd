@@ -263,11 +263,6 @@ metabolite_df <-
   rename(KEGG = kegg_id)
 # plot_df %>% group_by(cell_line) %>%
 #   group_map(.~
-<<<<<<< HEAD
-
-=======
-# metabolite_df
->>>>>>> 33edcda1905924df1873ffea82e7b2b4e7494c5c
 test_df <-
   plot_df %>% filter(cell_line == "QH01", p.value < 0.05) %>% left_join(get_kegg_ids(con))
 
