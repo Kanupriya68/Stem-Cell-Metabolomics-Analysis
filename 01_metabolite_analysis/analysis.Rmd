@@ -38,13 +38,14 @@ compound_df <- tbl(con, "lcms_compound_library") %>%
   distinct()
 
 # original compound_library
-opti_library <- read.csv('C:\\Users\\dwhite\\Code\\cira_lcms_analysis\\data\\cira_opti_compound_library.csv') %>% select(Metabolite, Ret.Time) %>% distinct()
-
-names(opti_library) <- c('metabolite', 'opti_ret_time')
-
+opti_library <- tbl(con, "lcms_compound_library") %>% 
+  filter(compound_library == "CiRA Optimisation 1") %>% 
+  distinct(metabolite, ret_time) %>% 
+  rename(opti_ret_time=ret_time) %>% 
+  collect()
 
 # metabolites that pass QC
-detected_metabolites <- read.csv('C:\\Users\\dwhite\\Code\\cira_lcms_analysis\\data\\detected_metabolites.csv')
+detected_metabolites <- read.csv(file.path(here::here(), "data", 'detected_metabolites.csv'))
 detected_metabolites_vec <- detected_metabolites$metabolite
 
 
@@ -153,18 +154,40 @@ peaks_df %>%
 
   geom_label_repel(data=labelled_samples, aes(label=sample_name))  +
 
-  scale_shape_manual(values=c(15, 18, 17, 16)) +
+  scale_shape_manual("", values=c(15, 18, 17, 16)) +
 
-  scale_color_manual(values=c('#6de37d','#de6f6f', '#3498eb', '#de7cc5'))+
+  scale_color_manual("", values=c('#6de37d','#de6f6f', '#3498eb', '#de7cc5'))+
 
   theme_classic() +
   xlab("Run number") +
-  ylab("Peak area")
+  ylab("Peak area") + 
+  facet_grid(.~lcms_experiment_id)
   # coord_cartesian(ylim=c(0, 500000))
   
 ```
 
 # Retention time summary
+
+## Retention time deviation in internal standard
+
+```{r rettimecontrol,  fig.height=8, fig.width=20, fig.cap="Reference standard, 2-Isopropylmalic acid, retention time for each sample, plotted in order of when each sample was run. The colour indicates the sample type."}
+peaks_df %>%
+  filter(metabolite == "2-Isopropylmalic acid",
+         !sample_name %in% new_Worklist_target,
+         sample_type %in% c("sample", "QC")) %>% 
+         
+  ggplot(aes(x=run_number, y=mean_retention_time, shape=factor(sample_type))) +
+  geom_point(aes(colour=factor(sample_type)), size=8) +
+  geom_label_repel(data=labelled_samples, aes(label=sample_name))  +
+  scale_shape_manual("", values=c(15, 18, 17, 16)) +
+  scale_color_manual("", values=c('#6de37d','#de6f6f', '#3498eb', '#de7cc5'))+
+  theme_classic() +
+  xlab("Run number") +
+  ylab("Retention time") + 
+  facet_grid(.~lcms_experiment_id)
+  # coord_cartesian(ylim=c(0, 500000))
+  
+```
 
 ## Retention time heatmaps
 
