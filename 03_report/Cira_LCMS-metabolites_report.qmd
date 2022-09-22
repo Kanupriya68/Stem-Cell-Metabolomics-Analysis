@@ -58,35 +58,36 @@ library(FactoMineR)
 library(KEGGREST)
 library(igraph)
 library(magrittr)
+library(ggraph)
 
-        
-source("../02_lcms_analysis/metabolite_base.R")
+
 source("../src/kegg.R")
 source("../src/fella_funcs.R")
+source("../02_lcms_analysis/metabolite_base.R")
 
 qc_passed_metabolites <-
-read.csv(file.path("../data", "detected_metabolites.csv"))
+  read.csv(file.path("../data", "detected_metabolites.csv"))
 
 
 # These are samples which failed the QC checks
 excluded_lcds <-
-c(
-  "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
-  "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
-  "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
-  "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd",
-  "X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd"# Possible missing 2-isoprop?
-)
+  c(
+    "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
+    "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
+    "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
+    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd",
+    "X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd"# Possible missing 2-isoprop?
+  )
 
 sample_df <- sample_df %>%
-filter_failing_metabolites(threshold_ret_time = 120,
-                           signal_threshold = 0.5) %>% 
-group_by(metabolite) %>%
-mutate(scaled_peak_area = scale(finalised_normalised_peak_area))%>%
-filter(metabolite %in% qc_passed_metabolites$metabolite) %>% 
-mutate(run=rep) %>% 
-select(-rep) %>% 
-filter(!(data_file %in% excluded_lcds))
+  filter_failing_metabolites(threshold_ret_time = 120,
+                             signal_threshold = 0.5) %>%
+  group_by(metabolite) %>%
+  mutate(scaled_peak_area = scale(finalised_normalised_peak_area)) %>%
+  filter(metabolite %in% qc_passed_metabolites$metabolite) %>%
+  mutate(run = rep) %>%
+  select(-rep) %>%
+  filter(!(data_file %in% excluded_lcds))
 ```
 
 ```{r}
@@ -262,7 +263,7 @@ metabolite_df <-
   rename(KEGG = kegg_id)
 # plot_df %>% group_by(cell_line) %>%
 #   group_map(.~
-metabolite_df
+
 test_df <-
   plot_df %>% filter(cell_line == "QH01", p.value < 0.05) %>% left_join(get_kegg_ids(con))
 
@@ -293,33 +294,30 @@ fella_graph <- get_analysis_igraph(fella_analysis=fella_analysis, kegg_data=kegg
 #as of now you just have vertex names. 
 # V(fella_graph)$label = V(fella_graph)$name #store label as a vertex attrbute
 edit_pathway_df <- data.frame(V(fella_graph)$label, V(fella_graph)$name)
-names(edit_pathway_df) <- c("label", "name")
+names(edit_pathway_df) <- c("label", "type_id")
 edit_pathway_df <-
   edit_pathway_df %>% mutate(
-    pathway_module = ifelse(str_starts(name, "M|P"), label, no = NA),
-    compound_type = case_when(str_starts(name, "M") ~ "module",
-                     str_starts(name, "P") ~ "pathway",
-                     str_starts(name, "C") ~ "compound", 
-                     str_starts(name, "R") ~ "reaction",
+    pathway_module = ifelse(str_starts(type_id, "M|P"), label, no = NA),
+    compound_type = case_when(str_starts(type_id, "M") ~ "module",
+                     str_starts(type_id, "P") ~ "pathway",
+                     str_starts(type_id, "C") ~ "compound", 
+                     str_starts(type_id, "R") ~ "reaction",
                      TRUE~"enzyme")
   )
 V(fella_graph)$pathway_module <- edit_pathway_df$pathway_module
 V(fella_graph)$compound_type <- edit_pathway_df$compound_type
-
-library(igraph)
-library(ggraph)
 ggraph(fella_graph)+ 
   geom_edge_diagonal() +
   geom_node_label(aes(label=pathway_module), repel=TRUE) +
   geom_node_point(aes(shape=compound_type, colour=compound_type)) +
   theme_void() + 
   scale_colour_brewer(type="qual", palette=2)
-ggplot(fella_graph)
-ig2ggplot(fella_graph, 
-                      dfOnly = FALSE, 
-                      labels = FALSE, 
-                      metab = TRUE ) + 
-    theme(legend.position = 'none')
+# ggplot(fella_graph)
+# ig2ggplot(fella_graph, 
+#                       dfOnly = FALSE, 
+#                       labels = FALSE, 
+#                       metab = TRUE ) + 
+#     theme(legend.position = 'none')
 
 ```
 
@@ -1337,7 +1335,7 @@ broom.mixed::tidy(m_meso) -> diff_process_sum #%>% filter(!str_detect(term, "gen
 ```
 
 ```{r}
-#| label: tbl-signif-diff-metabolites-meso
+#| label: tbl-signif-diff-metabolites-all
 #| tbl-cap: "Results from the mixed-effects model on all fully differentiated cells, with the pluripotent cells as a baseline.The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05."
 
 diff_process_sum_df <- diff_process_sum %>% 
