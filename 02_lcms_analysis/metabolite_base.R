@@ -16,7 +16,10 @@ con <- DBI::dbConnect(
   password = key_get("aws", key_get("aws", "database_user"))
 )
 
-
+figure_dir <- file.path(here::here(), "figures")
+if(!file.exists(figure_dir)){
+  dir.create(figure_dir)
+}
 
 peaks_df <- tbl(con, "lcms_experiment_results") %>%
   left_join(tbl(con, "lcms_experiment_setup")) %>%
