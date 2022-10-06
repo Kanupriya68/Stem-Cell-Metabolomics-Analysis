@@ -38,35 +38,68 @@ sample_df <- sample_df %>%
   filter_failing_metabolites(threshold_ret_time = 120,
                              signal_threshold = 0.5) %>%
   group_by(metabolite) %>%
+  filter(!(data_file %in% excluded_lcds)) %>% 
   mutate(scaled_peak_area = scale(finalised_normalised_peak_area)) %>%
   filter(metabolite %in% qc_passed_metabolites$metabolite) %>%
   mutate(run = rep) %>%
-  select(-rep) %>%
-  filter(!(data_file %in% excluded_lcds))
+  select(-rep)
+  
 
 
 pathways_df <- read_excel(file.path(here::here(), "data", "metabolite_pathways.xlsx"))
 combined_pathway_df <- sample_df %>% left_join(pathways_df) %>% 
   filter(cell_line != "Fresh Media", differentiation_process != "Pluri")
 
-plot_pathways_heatmap <- function(df, p_way){
+plot_pathways_heatmap <- function(df, p_way) {
   p_way <- p_way$pathway
-  n_metabolites <- pathways_df %>% filter(pathway == p_way) %>% distinct(metabolite) %>% pull() %>% length()
-  if(n_metabolites > 0){
+  n_metabolites <-
+    pathways_df %>% filter(pathway == p_way) %>% distinct(metabolite) %>% pull() %>%
+    length()
+  if (n_metabolites > 0) {
     df %>%
-      ggplot() + 
-      geom_tile(aes(x = day, y= metabolite, fill=scaled_peak_area)) +
-      scale_fill_viridis("Scaled peak area", option="inferno") + 
-      facet_grid(cell_line ~ differentiation_process, scale="free_x") + 
-      theme_classic() + 
-      scale_x_continuous("Day") + 
-      scale_y_discrete("Metabolite") + 
-      theme(panel.border = element_rect(fill = NA)) + 
+      ggplot() +
+      geom_tile(aes(x = day, y = metabolite, fill = scaled_peak_area)) +
+      scale_fill_viridis("Scaled peak area", option = "inferno") +
+      facet_grid(cell_line ~ differentiation_process, scale = "free_x") +
+      theme_classic() +
+      scale_x_continuous("Day") +
+      scale_y_discrete("Metabolite") +
+      theme(panel.border = element_rect(fill = NA)) +
       ggtitle(p_way) -> p
     pdf(file = file.path(figure_dir, paste0("heatmap_", p_way, ".pdf")), 6, 8)
     print(p)
     dev.off()
   }
 }
+
 combined_pathway_df %>% group_by(pathway) %>% 
   group_walk(.f = plot_pathways_heatmap)
+
+
+plot_pathways_line <- function(df, p_way) {
+  p_way <- p_way$pathway
+  n_metabolites <-
+    pathways_df %>% filter(pathway == p_way) %>% distinct(metabolite) %>% pull() %>%
+    length()
+  if (n_metabolites > 0) {
+    colours <- colorRampPalette(brewer.pal(8, "Set2"))(n_metabolites)
+    df %>%
+      ggplot(aes(x = day, y = scaled_peak_area, colour=metabolite, group=metabolite)) +
+      # geom_line(aes(x = day, y = scaled_peak_area, colour=metabolite)) +
+      # stat_summary(geom="ribbon", fun.data=mean_cl_normal, width=0.1, conf.int=0.95)+
+      stat_summary(geom="line", fun=mean)+
+      # stat_summary(geom="point", fun.y=mean, color="red")
+      scale_colour_manual("Metabolite", values=colours) +
+      facet_grid(cell_line ~ differentiation_process, scale = "free_x") +
+      theme_classic() +
+      scale_x_continuous("Day") +
+      scale_y_continuous("Scaled peak area") +
+      theme(panel.border = element_rect(fill = NA)) +
+      ggtitle(p_way) -> p
+    pdf(file = file.path(figure_dir, paste0("combined_metabolites_", p_way, ".pdf")), 8, 6)
+    print(p)
+    dev.off()
+  }
+}
+combined_pathway_df %>% group_by(pathway) %>% 
+  group_walk(.f = plot_pathways_line)
