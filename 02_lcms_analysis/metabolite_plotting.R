@@ -23,15 +23,15 @@ excluded_lcds <-
   )
 #Import sample df from metabolite_base and filter
 sample_df <-
+  sample_df %>% 
+  filter(!(data_file %in% excluded_lcds)) %>% 
   filter_failing_metabolites(
-    sample_df,
     threshold_ret_time = 120,
     threshold_ret_time_variance = 10,
     signal_threshold = 0.5
   ) %>%
   ungroup() %>%
-  mutate(cell_line = str_trim(cell_line)) %>%
-  filter(!(data_file %in% excluded_lcds))
+  mutate(cell_line = str_trim(cell_line))
 
 #Group sample df
 grouped_df <- sample_df %>%
