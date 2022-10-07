@@ -81,8 +81,9 @@ excluded_lcds <-
 
 sample_df <- sample_df %>%
   filter(!(data_file %in% excluded_lcds)) %>% 
-  filter_failing_metabolites(threshold_ret_time = 120,
+  filter_failing_metabolites(threshold_ret_time = 1000,
                              signal_threshold = 0.5) %>%
+  ungroup() %>% 
   group_by(metabolite) %>%
   mutate(scaled_peak_area = scale(finalised_normalised_peak_area)) %>%
   filter(metabolite %in% qc_passed_metabolites$metabolite) %>%
@@ -1429,7 +1430,7 @@ diff_process_sum %>%
   select(metabolite, diff_process, cell_line, estimate, std.error, statistic, p.value) %>% 
   filter(!is.na(metabolite) | !is.na(diff_process) | !is.na(cell_line)) %>% 
   mutate(p_val_str=symnum(p.value, 
-                     symbols   = c("***","**","*",".","n.s."),
+                     symbols   = c("***","**","*",".",""),
                      cutpoints = c(0,  .001,.01,.05, .1, 1),
                      corr      = FALSE
                    )) -> combined_me_results_df
@@ -1444,8 +1445,8 @@ combined_me_results_df %>%
   filter(!is.na(metabolite), !is.na(diff_process)) %>% 
   ggplot(aes(x=diff_process, y= reorder(metabolite, estimate))) + 
   geom_tile(aes(fill=estimate)) + 
-  geom_text(aes(label=p_val_str)) + 
-  scale_fill_viridis("Estimate") + 
+  geom_text(aes(label=p_val_str), colour="white") + 
+  scale_fill_viridis("Estimate",option="inferno") + 
   xlab("Differentiation process") + 
   ylab("Metabolite") + 
   theme_classic() -> p1
@@ -1455,8 +1456,8 @@ combined_me_results_df %>%
   filter(!is.na(metabolite), !is.na(cell_line)) %>% 
   ggplot(aes(x=cell_line, y= reorder(metabolite, estimate))) + 
   geom_tile(aes( fill=estimate)) + 
-  geom_text(aes(label=p_val_str)) + 
-  scale_fill_viridis("Estimate") + 
+  geom_text(aes(label=p_val_str), colour="white") + 
+  scale_fill_viridis("Estimate", option="inferno") + 
   xlab("Cell line") + 
   ylab("Metabolite") + 
   theme_classic() -> p2
@@ -1465,8 +1466,8 @@ combined_me_results_df %>%
   filter(!is.na(diff_process), !is.na(cell_line)) %>% 
   ggplot(aes(x=cell_line, y= reorder(diff_process, estimate))) +
   geom_tile(aes(fill=estimate)) + 
-  geom_text(aes(label=p_val_str)) + 
-  scale_fill_viridis("Estimate") + 
+  geom_text(aes(label=p_val_str), colour="white") + 
+  scale_fill_viridis("Estimate", option="inferno") + 
   xlab("Cell line") + 
   ylab("Differentiation process") + 
   theme_classic() -> p3
@@ -1478,6 +1479,21 @@ ggarrange(p1, p2, p3, labels=c("a) Metabolite effects associated with differenti
   hjust = 0,
   vjust = 1,
   font.label = list(size = 10), heights = c(2, 0.4))
+
+
+pdf(file.path(figure_dir, "cira_me_results_all_diff.pdf"), 4, 12)
+print(p1)
+dev.off()
+
+
+pdf(file.path(figure_dir, "cira_me_results_all_cell_line.pdf"), 4, 12)
+print(p2)
+dev.off()
+
+pdf(file.path(figure_dir, "cira_me_results_all_cell_line_diff.pdf"), 5, 5)
+print(p3)
+dev.off()
+
 ```
 
 ### Hierarchical clustering of filtered metabolites across all samples
@@ -1574,8 +1590,10 @@ pheatmap(
   fontsize_row = 8,
   fontsize_number = 1,
   show_colnames = FALSE
-)
-
+) -> pheat
+pdf(file.path(figure_dir, "cira_heatmap_all.pdf"), 12, 12)
+print(pheat)
+dev.off()
 
 
 ```
@@ -1587,7 +1605,7 @@ pheatmap(
 #| fig-cap: Samples from starting day material (QC passed metabolites) plotted in UMAP space. 
 
 #| fig-width: 6
-#| fig-height: 4
+#| fig-height: 8
 
 matrix_df <- sample_df %>%
   select(
@@ -1692,8 +1710,23 @@ ggarrange(
   ncol = 2,
   hjust = 0,
   vjust = 1,
-  font.label = list(size = 10)
-)
+  font.label = list(size = 10), align="v"
+) -> gga1
+pdf(file.path(figure_dir, "cira_umap_day_all.pdf"), 6, 6)
+print(p1 + ggtitle("Differentiation coloured by day"))
+dev.off()
+
+pdf(file.path(figure_dir, "cira_umap_cell_line_all.pdf"), 6, 6)
+print(p2+ ggtitle("Differentiation coloured by cell line"))
+dev.off()
+
+pdf(file.path(figure_dir, "cira_umap_diff_process_all.pdf"), 6, 6)
+print(p3 + ggtitle("Differentiation coloured by process"))
+dev.off()
+
+pdf(file.path(figure_dir, "cira_umap_all.pdf"), 12, 12)
+print(gga1)
+dev.off()
 
 ```
 
