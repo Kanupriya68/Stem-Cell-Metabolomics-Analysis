@@ -140,13 +140,13 @@ Peak areas cluster relatively closely for the majority of samples, with outliers
 ```{r control,  fig.height=8, fig.width=20, fig.cap="Reference standard, 2-Isopropylmalic acid, peak areas for each sample, plotted in order of when each sample was run. The colour indicates the sample type."}
 labelled_samples <- peaks_df %>% 
   
-  filter(metabolite == "2-Isopropylmalic acid" & sample_type == "sample" & peak_area > 500000 | 
-           metabolite == "2-Isopropylmalic acid" & sample_type == "QC" & peak_area < 160000)
+  filter(metabolite == "2-Isopropylmalic acid", sample_type == "sample" & peak_area > 500000 | 
+           sample_type == "QC" & peak_area < 160000 | sample_name %in% new_Worklist_target)
 
 peaks_df %>%
   filter(metabolite == "2-Isopropylmalic acid") %>%
   
-  filter(!sample_name %in% new_Worklist_target) %>%
+  # filter(!sample_name %in% new_Worklist_target) %>%
 
   ggplot(aes(x=run_number, y=peak_area, shape=factor(sample_type))) +
 
