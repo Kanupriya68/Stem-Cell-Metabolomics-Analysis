@@ -49,7 +49,8 @@ sample_df <- sample_df %>%
 pathways_df <- read_excel(file.path(here::here(), "data", "metabolite_pathways.xlsx"))
 combined_pathway_df <- sample_df %>% left_join(pathways_df) %>% 
   filter(cell_line != "Fresh Media", differentiation_process != "Pluri")
-
+fresh_media_df <- sample_df %>% left_join(pathways_df) %>% 
+  filter(cell_line== "Fresh Media", differentiation_process != "Pluri")
 plot_pathways_heatmap <- function(df, p_way) {
   p_way <- p_way$pathway
   n_metabolites <-
@@ -103,3 +104,35 @@ plot_pathways_line <- function(df, p_way) {
 }
 combined_pathway_df %>% group_by(pathway) %>% 
   group_walk(.f = plot_pathways_line)
+
+
+plot_pathways_line_by_metabolite <- function(df, p_way){
+  p_way <- p_way$pathway
+  n_metabolites <-
+    pathways_df %>% filter(pathway == p_way) %>% distinct(metabolite) %>% pull() %>%
+    length()
+  if (n_metabolites > 0) {
+    df %>%
+      ggplot(aes(x = day, y = scaled_peak_area, colour=cell_line, linetype=cell_line, group=cell_line)) +
+      # geom_line(aes(x = day, y = scaled_peak_area, colour=metabolite)) +
+      # stat_summary(geom="ribbon", fun.data=mean_cl_normal, width=0.1, conf.int=0.95)+
+      stat_summary(geom="line", fun=mean)+
+      # stat_summary(geom="point", fun.y=mean, color="red")
+      geom_hline(data=fresh_media_df %>% filter(metabolite %in% df$metabolite), 
+                 aes(colour="Fresh Media", linetype="Fresh Media", yintercept=scaled_peak_area)) +
+      scale_colour_brewer("",type="qual", palette=2) +
+      facet_grid(metabolite ~ differentiation_process, scale = "free_x") +
+      theme_classic() +
+      scale_x_continuous("Day") +
+      scale_y_continuous("Scaled peak area") +
+      scale_linetype("") + 
+      theme(panel.border = element_rect(fill = NA)) +
+      ggtitle(p_way) -> p
+    pdf(file = file.path(figure_dir, paste0("combined_metabolites_split_", p_way, ".pdf")), 6, 1+0.8*n_metabolites)
+    print(p)
+    dev.off()
+  }
+}
+
+combined_pathway_df %>% group_by(pathway) %>% 
+  group_walk(.f = plot_pathways_line_by_metabolite)
