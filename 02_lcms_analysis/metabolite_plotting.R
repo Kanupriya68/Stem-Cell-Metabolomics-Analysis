@@ -165,6 +165,11 @@ QC_clustering_mat <- qc_s_df %>%
 
 
 set.seed(123)
+
+
+
+anno_colors <- list("Differentiation Process"=c("Ecto"="#0FA7A9","Endo"="#7570B3","Meso"="#D95F02"),
+                    "Cell line"=c("CL01"="#000000","L01"="#db0b85","QH01"="#0FA916","RCiB10"="#ffcd37"))
 pdf(file.path(figure_dir, "CiRA_metabolites_heatmap.pdf"),
     15,
     8)
