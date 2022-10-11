@@ -1,6 +1,6 @@
 ---
 title: "CiRA LCMS Lineage bias Analysis"
-author: "Kanupriya Pandey"
+author: "Kanupriya Pandey, Daniel White and Sam Thompson"
 format:
   html:
     page-layout: article
