@@ -1,0 +1,1770 @@
+---
+title: "CiRA LCMS Lineage bias Analysis"
+author: "Kanupriya Pandey, Daniel White and Sam Thompson"
+format:
+  html:
+    page-layout: article
+    self-contained: true
+    code-line-numbers: true
+    code-block-bg: true
+    code-block-border-left: "#30BBF0"
+    code-copy: true
+    code-link: true
+    theme:
+      light: united
+      dark: darkly
+    code-fold: false
+    code-tools:
+      source: true
+      toggle: false
+      caption: none
+    fig-align: center
+    fig-width: 9
+    fig-dpi: 150
+    fig-format: png
+    fig-responsive: true
+    number-sections: true
+    number-depth: 3
+    toc: true
+    toc-depth: 3
+    html-math-method: katex
+execute:
+  echo: false
+  message: false
+  warning: false
+editor_options:
+  markdown:
+    wrap: 72
+---
+
+```{r setup}
+library(tidyverse)
+library(readxl)
+library(dbplyr)
+library(RPostgres)
+library(keyring)
+library(ggforce)
+library(ggrepel)
+library(ggpubr)
+# library(ggfortify) # TODO remove
+library(viridis)
+library(pheatmap)
+library(RColorBrewer)
+library(umap)
+library(lme4)
+library(lmerTest)
+library(kableExtra)
+library(factoextra)
+library(FactoMineR)
+library(KEGGREST)
+library(igraph)
+library(magrittr)
+library(ggraph)
+
+source("../src/kegg.R")
+source("../src/fella_funcs.R")
+source("../02_lcms_analysis/metabolite_base.R")
+
+qc_passed_metabolites <-
+  read.csv(file.path("../data", "detected_metabolites.csv"))
+
+
+# These are samples which failed the QC checks
+excluded_lcds <-
+  c(
+    "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
+    "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
+    "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
+    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd",
+    "X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd"# Possible missing 2-isoprop?
+  )
+
+sample_df <- sample_df %>%
+  filter(!(data_file %in% excluded_lcds)) %>% 
+  filter_failing_metabolites(threshold_ret_time = 1000,
+                             signal_threshold = 0.5) %>%
+  ungroup() %>% 
+  group_by(metabolite) %>%
+  mutate(scaled_peak_area = scale(finalised_normalised_peak_area)) %>%
+  filter(metabolite %in% qc_passed_metabolites$metabolite) %>%
+  mutate(run = rep) %>%
+  select(-rep)
+```
+
+```{r}
+# Load FELLA library and associated data
+default_compounds <- compound_df %>% 
+  distinct(metabolite) %>%
+  left_join(get_kegg_ids(con)) %>% 
+  pull(kegg_id)
+database_path <- file.path("data/fella_graph")
+kegg_data <- load_fella_database(database_path = database_path,
+                                default_compounds = default_compounds)
+
+```
+
+
+# Introduction
+
+Our collaborative project with Prof. Yamanaka's group at the Center of
+IPS Research at Kyoto University in Japan was designed to determine the
+differentiation bias, if any, of different cell lines available at CGTC
+and CiRA. We propose to investigate this lineage bias using CiRA's and
+our cell lines with several analytical approaches available in-house at
+CGTC, as well at CiRA.   
+
+In the last decade, the use of genomics has substantially increased,
+with the use of single-cell RNA sequencing (scRNA-seq) shifting the
+study of transcriptomic analysis from a population scale to a
+single-cell resolution for the discovery of different cell subsets
+(Wohnhaas et al., 2019). The intention of this study is to use the 10X
+Genomics scRNA-seq platform, available at CiRA, to investigate the
+global gene expression of the different cell lines and attempt to
+characterise the differential gene expression towards the three
+different lineages to determine potential bias. Alongside the scRNA-seq
+data, we will perform LC-MS and DNA methylation analysis with the goal
+of identifying additional characteristics of the cell state.
+
+# Hypotheses
+
+1.  There are no significant differences at day 1 between the cell
+    lines.
+2.  There are no significant differences between cell lines on the final
+    day of each differentiation process.
+3.  There are no significant differences between the final day of each
+    differentiation process across cell lines.
+
+# Results
+
+## Hypothesis 1: Starting material variability
+
+We began by testing for significant differences on the first day of the 
+differentiation process (i.e. testing hypothesis 1). The day 1 starting material
+from all cell lines is expected to be
+pluripotent. Using a mixed-effects model, @tbl-signif-diff-metabolites
+indicates that CL01 and RCiB10 are highly similar to L01, whilst the
+QH01 has 10 metabolites that are significantly different. Despite the
+samples being from day one of the process, there are already observable
+differences between differentiation processes. This is likely due to the
+addition of the differentiation media, as the cells will not have had
+enough time to start differentiating.
+
+This can be observed visually from @fig-signif-diff-metabolites and
+@fig-day_one_umap, which separates the QH01 cell line in particular as
+the most significantly different after clustering the samples
+hierarchically @fig-day-one-metabolites-heatmap. Interestingly, the
+RCiB10 cell line is also somewhat distinct and the L01 and CL01 samples
+cluster together. This indicates that there are already significant
+differences in the metabolites at day 1 between samples.
+
+The findings refute hypothesis 1 as there are significant differences
+between the cell starting material for QH01.
+
+### Significantly different metabolites
+
+```{r}
+#| cache: true
+
+starting_mat_df <- sample_df %>%
+  filter(day == 1)%>%
+  mutate(
+    metabolite = factor(metabolite),
+    day = as.numeric(as.character(day)),
+    cell_line = factor(cell_line) %>% relevel(ref = "L01"),
+  )
+# no idea what this does... in Dragos we trust...!
+customControl <-
+  lmerControl(
+    optimizer = "bobyqa",
+    calc.derivs = FALSE,
+    optCtrl = list(
+      rhobeg = 2e-3,
+      rhoend = 1e-5,
+      maxfun = 4000
+    )
+  )
+
+library(lmerTest)
+m0 <-
+  lmer(
+    scaled_peak_area ~ 0 + metabolite + cell_line + 
+      metabolite:cell_line + (1 | run) +
+      (1 | sample_name),
+    data = starting_mat_df,
+    control = customControl
+  )
+
+#load lmerTest before lme4 else reach out to Dragos lol
+
+
+
+broom.mixed::tidy(m0) -> m0_summary 
+
+
+```
+
+```{r}
+#| label: tbl-signif-diff-metabolites
+#| tbl-cap: "Results from the mixed-effects model based on the starting material (D1) cells, with the L01 cell line as a baseline. The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05."
+m0_sum_df <- m0_summary %>% 
+  mutate(metabolite = str_extract(term, regex("metabolite(.*):")),
+         cell_line = str_extract(term, regex("cell_line(.*)")))%>%
+  mutate(cell_line = str_replace(cell_line, "cell_line", ""),
+         metabolite = str_replace(metabolite, "metabolite",""))
+
+
+
+m0_sum_df %>% 
+  filter(!is.na(metabolite),
+         !is.na(cell_line))%>% 
+  group_by(cell_line) %>%
+  summarise(Total_significantly_different_metabolites=sum(p.value<0.05)) %>% 
+  select(cell_line, Total_significantly_different_metabolites) %>% 
+  rename(
+    `Cell line` = cell_line, 
+    #`Effect estimate`=estimate,
+    `Total significantly different metabolites` =Total_significantly_different_metabolites)%>%
+  #`T-statistic` = statistic,
+  #`P value`=p.value) %>% 
+  kable(booktabs=T, digits=3) %>% 
+  kable_styling()
+
+
+```
+
+```{r}
+#| label: fig-signif-diff-metabolites
+#| fig-cap: Plot from result of mixed-effects model based on the starting material (D1) cells, with the L01 cell line as a baseline.The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05.
+#| fig-subcap: 
+#|    - "Samples coloured by cell line"
+#|    - "Samples coloured by day" 
+#| fig-width: 5
+#| fig-height: 4
+
+
+plot_df <- m0_sum_df %>% 
+  filter(!is.na(metabolite),
+         !is.na(cell_line)) %>% 
+  mutate(metabolite=str_replace(metabolite, ":", ""))
+
+plot_df %>% 
+  ggplot(aes(x=estimate, y=-log10(p.value), color=cell_line)) + 
+  geom_point() + 
+  geom_label_repel(data=plot_df %>% filter(p.value<0.05),
+                   aes(label=metabolite)) +
+  scale_color_brewer("Cell line", type="qual", palette=2) + 
+  labs(x = "Estimate",
+       y = "-log10 (P-value)") +
+  theme_classic()
+```
+
+```{r}
+# metabolite_df <-
+#   plot_df %>% distinct(metabolite) %>% left_join(get_kegg_ids(con)) %>%
+#   rename(KEGG = kegg_id)
+# # plot_df %>% group_by(cell_line) %>%
+# #   group_map(.~
+# test_df <-
+#   plot_df %>% filter(cell_line == "QH01", p.value < 0.05) %>% left_join(get_kegg_ids(con))
+# 
+# # plot(
+# #   x = fella_analysis,
+# #   method = "diffusion",
+# #   main = "FELLA test analaysis",
+# #   threshold = 0.01,
+# #   data = kegg_data
+# # )
+# 
+# fella_analysis <-
+#   determine_enriched_pathways(
+#     test_df = test_df,
+#     default_compounds = default_compounds,
+#     kegg_data = kegg_data,
+#     method = "diffusion"
+#   )
+# 
+# fella_graph <- get_analysis_igraph(fella_analysis=fella_analysis, kegg_data=kegg_data, threshold=0.05)
+# 
+# # fella_layout <- igraph::layout.davidson.harel(fella_graph) #create a circular layout
+# 
+# # fella_graph$layout <- fella_layout #store layout as a graph attribute
+# 
+# 
+# #another gotcha is that ig2ggplot needs both vertex names and vertex labels. 
+# #as of now you just have vertex names. 
+# # V(fella_graph)$label = V(fella_graph)$name #store label as a vertex attrbute
+# edit_pathway_df <- data.frame(V(fella_graph)$label, V(fella_graph)$name)
+# names(edit_pathway_df) <- c("label", "type_id")
+# edit_pathway_df <-
+#   edit_pathway_df %>% mutate(
+#     pathway_module = ifelse(str_starts(type_id, "M|P"), label, no = NA),
+#     compound_type = case_when(str_starts(type_id, "M") ~ "module",
+#                      str_starts(type_id, "P") ~ "pathway",
+#                      str_starts(type_id, "C") ~ "compound", 
+#                      str_starts(type_id, "R") ~ "reaction",
+#                      TRUE~"enzyme")
+#   )
+# V(fella_graph)$pathway_module <- edit_pathway_df$pathway_module
+# V(fella_graph)$compound_type <- edit_pathway_df$compound_type
+# ggraph(fella_graph)+ 
+#   geom_edge_diagonal() +
+#   geom_node_label(aes(label=pathway_module), repel=TRUE) +
+#   geom_node_point(aes(shape=compound_type, colour=compound_type)) +
+#   theme_void() + 
+#   scale_colour_brewer(type="qual", palette=2)
+# ggplot(fella_graph)
+# ig2ggplot(fella_graph, 
+#                       dfOnly = FALSE, 
+#                       labels = FALSE, 
+#                       metab = TRUE ) + 
+#     theme(legend.position = 'none')
+
+```
+
+### UMAP of starting material
+
+```{r}
+#| label: fig-day_one_umap
+#| fig-cap: Samples from starting day material (QC passed metabolites) plotted in UMAP space. 
+#| fig-subcap: 
+#|    - "Samples coloured by day" 
+#|    - "Samples shape by cell line"
+#| fig-width: 6
+#| fig-height: 4
+
+matrix_df_day_one <- sample_df %>%
+  select(
+    sample_name,
+    finalised_normalised_peak_area,
+    metabolite,
+    differentiation_process,
+    cell_line,
+    day
+  ) %>%
+  group_by(metabolite) %>%
+  filter(day == "1")%>%
+  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = finalised_normalised_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  ungroup() %>%
+  column_to_rownames(var = "sample_name") %>%
+  as.matrix()
+
+
+
+u <- umap(matrix_df_day_one)
+
+u_layout <-
+  u$layout %>% data.frame() %>% rownames_to_column("sample_name")
+names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
+
+
+u_layout %>% left_join(sample_df) %>%
+  filter(!differentiation_process=="Fresh Media")%>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = cell_line,
+    shape = cell_line
+  ))  +
+  geom_point() +
+  theme_classic() +
+  scale_colour_brewer("Cell line", type="qual", palette=2)+
+  # scale_color_viridis_c("day") +
+  scale_shape("Cell line") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0)
+
+```
+
+### Hierarchical clustering of starting material
+
+```{r}
+#| label: fig-day-one-metabolites-heatmap
+#| fig-cap: Heatmap indicating the normalised peak area for all samples. Metabolites (y axis) and samples (x axis) are ordered according to hierarchical clustering and annotated as per differentiation process, cell line for day one.
+#| fig-height: 8
+#| fig-width: 8
+
+#Import sample df from metabolite_base and filter
+sample_df_day1 <-
+  filter_failing_metabolites(
+    sample_df,
+    threshold_ret_time = 120,
+    threshold_ret_time_variance = 10,
+    signal_threshold = 0.5
+  ) %>%
+  filter(day == "1")%>%
+  ungroup() %>%
+  mutate(run = str_extract(lcms_experiment_id,regex("Run(.*)")))
+
+
+#Group sample df
+grouped_df <- sample_df_day1%>%
+  filter(differentiation_process != "Pluri") %>%
+  group_by(metabolite,
+           experiment_id,
+           day,
+           differentiation_process,
+           cell_line) %>%
+  summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area)) %>%
+  mutate(cell_line = factor(
+    cell_line,
+    levels = c("RCiB10", "L01", "CL01", "QH01", "Fresh Media")
+  )) %>%
+  ungroup()
+
+#Filter grouped df and create final df for plotting
+s_df <- grouped_df %>%
+  filter(metabolite != "2-Isopropylmalic acid") %>%
+  filter(cell_line != "Fresh Media")
+
+#Create matrix for Heatmap
+
+clustering_mat <- sample_df_day1 %>%
+  select(
+    sample_name,
+    metabolite,
+    finalised_normalised_peak_area,
+    differentiation_process,
+    cell_line
+  ) %>%
+  distinct() %>%
+  group_by(metabolite) %>%
+  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = finalised_normalised_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  column_to_rownames(var = "sample_name") %>%
+  as.matrix() %>% t()
+
+
+#Create annotation dataframe
+ann_df <-
+  sample_df_day1 %>% distinct(sample_name, cell_line, differentiation_process) %>%
+  rename(`Differentiation Process` = differentiation_process, `Cell line` =
+           cell_line) %>%
+  column_to_rownames("sample_name")
+
+
+
+anno_colors <- list("Differentiation Process"=c("Ecto"="#0FA7A9","Endo"="#7570B3","Meso"="#D95F02"),
+                    "Cell line"=c("CL01"="#000000","L01"="#db0b85","QH01"="#0FA916","RCiB10"="#ffcd37"))
+
+pheatmap(
+  clustering_mat,
+  #main = "Hierarchical clustering of metabolites across all samples",
+  ylab = "Metabolite",
+  trace = "none",
+  tracecol = "black",
+  annotation_col = ann_df,
+  annotation_colors = anno_colors,
+  annotation_names_col = FALSE,
+  border_color = "grey60",
+  cluster_cols = TRUE,
+  cellwidth = 6,
+  cellheight = 9,
+  fontsize_row = 8,
+  fontsize_number = 1,
+  show_colnames = FALSE
+)
+
+
+
+
+```
+
+## Hypothesis 2: Differentiated cell variability
+
+To assess the ability of each cell line to differentiate, the same
+analysis can be performed for each differentiation process (endoderm,
+ectoderm and mesoderm). Assessing for significant differences between
+cell lines on the final day of differentiation tests hypothesis 2.
+Excluding the cell line as a factor investigates hypothesis 3.
+
+```{r}
+end_mat_df <- sample_df %>% 
+  filter((day == 4 & differentiation_process != "Ecto") | 
+           (day==7 & differentiation_process == "Ecto")) %>%
+  mutate(
+    metabolite = factor(metabolite),
+    day = as.numeric(as.character(day)),
+    differentiation_process = factor(differentiation_process) %>% relevel(ref = "Endo"),
+    cell_line = factor(cell_line) %>% relevel(ref = "L01"),
+  )
+```
+
+### Endoderm
+
+All cell lines demonstrated high levels of similarity within the
+endoderm process, with only a few metabolites being significantly
+different to the baseline L01. In @tbl-signif-diff-metabolites-endo,
+significantly different metabolites are highlighted in
+@fig-signif-diff-metabolites-endoderm. From the UMAP representing the
+full LCMS data for the samples in two dimensions @fig-endo-umap, the
+QH01 cell line clusters away from the rest of the samples for endodermal
+differentiation, particularly at the the start of the differentiation
+process.
+
+#### Significantly different metabolites in endodermal differentiation
+
+```{r}
+#| cache: true
+endoderm_df <- end_mat_df %>%
+  filter(differentiation_process == "Endo", day==4) %>% 
+  ungroup()
+m_endo <-
+  lmer(
+    scaled_peak_area ~ 0 + metabolite + cell_line + 
+      metabolite:cell_line + (1 | run) +
+      (1 | sample_name),
+    data = endoderm_df,
+    control = customControl
+  )
+broom.mixed::tidy(m_endo) -> m_endo_summary #%>% filter(!str_detect(term, "gene_name"))
+
+```
+
+```{r}
+#| label: tbl-signif-diff-metabolites-endo
+#| tbl-cap: "Results from the mixed-effects model based on the endodermally differentiated material (D4) cells, with the L01 cell line as a baseline.The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05."
+m2_sum_df <- m_endo_summary %>% 
+  mutate(metabolite = str_extract(term, regex("metabolite(.*):")),
+         cell_line = str_extract(term, regex("cell_line(.*)")))%>%
+  mutate(cell_line = str_replace(cell_line, "cell_line", ""),
+         metabolite = str_replace(metabolite, "metabolite",""))
+
+m2_sum_df %>% 
+  filter(!is.na(metabolite),
+         !is.na(cell_line)) %>% 
+  group_by(cell_line) %>%
+  summarise(Total_significantly_different_metabolites=sum(p.value<0.05)) %>% 
+  rename(
+    `Cell line` = cell_line, 
+    # `Effect estimate`=estimate,
+    `Total significantly different metabolites` = Total_significantly_different_metabolites,
+    # `T-statistic` = statistic,
+  ) %>% 
+  kable(booktabs=T, digits=3) %>% 
+  kable_styling()
+
+
+```
+
+```{r}
+#| label: fig-signif-diff-metabolites-endoderm
+#| fig-cap: Plot from result of mixed-effects model based on the endodermally differenciated (D4) cells, with the L01 cell line as a baseline.The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05.
+#| fig-width: 5
+#| fig-height: 4
+plot_df <- m2_sum_df %>% 
+  filter(!is.na(metabolite),
+         !is.na(cell_line)) %>% 
+  mutate(metabolite=str_replace(metabolite, ":", ""))
+plot_df %>% 
+  ggplot(aes(x=estimate, y=-log10(p.value), color=cell_line)) + 
+  geom_point() + 
+  geom_label_repel(data=plot_df %>% filter(p.value<0.05),
+                   aes(label=metabolite)) +
+  scale_color_brewer("Cell line", type="qual", palette=2) +
+  labs(x = "Estimate",
+       y = "-log10 (P-value)") +
+  theme_classic()
+```
+
+#### UMAP of endodermal differentiation
+
+```{r}
+#| label: fig-endo-umap
+#| fig-cap: Samples for all cell lines from the endoderm differentiation process plotted in UMAP space.
+#| fig-width: 8
+#| fig-height: 4
+
+matrix_df_endo <- sample_df %>%
+  select(
+    sample_name,
+    finalised_normalised_peak_area,
+    metabolite,
+    differentiation_process,
+    cell_line,
+    day
+  ) %>%
+  filter(cell_line != "Fresh Media") %>% 
+  group_by(metabolite) %>%
+  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = finalised_normalised_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  ungroup() %>%
+  column_to_rownames(var = "sample_name") %>%
+  as.matrix()
+
+
+
+u <- umap(matrix_df_endo)
+
+u_layout <-
+  u$layout %>% data.frame() %>% rownames_to_column("sample_name")
+names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
+
+
+u_layout %>% left_join(sample_df) %>%
+  filter(differentiation_process=="Endo")%>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = day,
+    shape = cell_line
+  ))  +
+  geom_point() +
+  theme_classic() +
+  #scale_colour_brewer("day", type="", palette=2)+
+  scale_color_viridis_c("Day") +
+  scale_shape("Cell line") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p1
+
+
+u_layout %>% left_join(sample_df) %>%
+  filter(differentiation_process=="Endo")%>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = cell_line,
+    shape = as.factor(day),
+  ))  +
+  geom_point() +
+  theme_classic() +
+  scale_colour_brewer("Cell line", type="qual", palette=2)+
+  # scale_color_viridis_c("day") +
+  scale_shape("Day") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p2
+
+ggarrange(
+  p1,
+  p2,
+  labels = c(
+    "a) Endo differentiation coloured by day",
+    "b) Endo differentiation coloured by cell line"
+  ),
+  nrow = 1,
+  ncol = 2,
+  hjust = 0,
+  vjust = 1,
+  font.label = list(size = 10)
+)
+
+
+```
+
+#### PCA (Endodermal differentiation)
+
+```{r}
+#| label: fig-endo-PCA
+#| fig-cap: Samples for all cell lines from the endoderm differentiation process plotted in a PCA plot.
+#| fig-width: 5
+#| fig-height: 4
+
+#Calculate PCA on endo data and find metabolites which are explaining 
+# highest amount of variance. Using the scaled_peak_area.
+
+pca_df_endo <- sample_df %>%
+  select(
+    sample_name,
+    scaled_peak_area,
+    metabolite,
+    differentiation_process,
+    cell_line,
+    day
+  ) %>%
+  filter(cell_line != "Fresh Media", differentiation_process == "Endo") %>% 
+  group_by(metabolite) %>%
+  mutate(scaled_peak_area = replace_na(scaled_peak_area, 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = scaled_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  ungroup() %>%
+  column_to_rownames(var = "sample_name") %>%
+  as.matrix()
+
+pca_df_endo <- pca_df_endo[ , which(apply(pca_df_endo, 2, var) != 0)]
+
+# Maybe SVD
+
+pc <- prcomp(pca_df_endo,
+             center = TRUE,
+            scale. = TRUE)
+
+
+reference_df <- data.frame(pc$x) %>% rownames_to_column("sample_name") %>% 
+  left_join(sample_df %>% distinct(sample_name, day, differentiation_process, run,cell_line))
+
+s <- summary(pc)
+
+outlier_df <- reference_df %>% filter(PC2 > 9 | PC2 < -10) %>% distinct(PC1, PC2, sample_name)
+
+loadings_df <- get_pca_var(pc)$coord %>% data.frame() %>% rownames_to_column("metabolite") %>% 
+  mutate(normalised_contribution = sqrt(Dim.1 ^ 2 + Dim.2 ^2)) %>% 
+  arrange(desc(abs(normalised_contribution))) %>% head(10)
+pca_scaling <- 4
+
+reference_df %>% ggplot(aes(x=PC1, y=PC2)) + 
+  geom_point(aes(colour=day, shape=cell_line))+
+  scale_colour_viridis("Day", option="plasma") +
+  scale_x_continuous(paste0("PC1 (", formatC(s$importance[2, 1]*100, digits = 1, format = "f"), "%)"))+
+  scale_y_continuous(paste0("PC2 (", formatC(s$importance[2, 2]*100, digits = 1, format = "f"), "%)"))+
+  geom_label_repel(data=outlier_df,
+             aes(label=sample_name), size=3, min.segment.length = 0)+
+  theme_classic()+ 
+   geom_segment(data=loadings_df, aes(x=0, y=0, xend=Dim.1*pca_scaling, yend=Dim.2*pca_scaling),
+             arrow = arrow(length = unit(0.03, "npc"))) + 
+  scale_shape("Cell line") + 
+  geom_label_repel(data=loadings_df,
+             aes(label=metabolite, x=Dim.1*pca_scaling,
+                 y=Dim.2*pca_scaling),
+             size=3, min.segment.length = 0, max.overlaps=Inf)
+
+
+
+```
+
+```{r}
+#| label: fig-endo-barplot
+#| fig-cap: Barplot showing highest contributing metabolites in PCA1 and PCA2 collectively for endodermal differentiation.
+#| fig-width: 5
+#| fig-height: 4
+#Plot the metabolites as bar chart ordered by their contribution to
+# explained variance
+
+fviz_contrib(pc, choice = "var", axes = 1:2, top = 20) + theme_classic()
+```
+
+### Ectoderm
+
+Cell line QH01 indicated significant differences to the baseline
+cell-line of L01 while CL01 shows only a slight difference to L01,
+@tbl-signif-diff-metabolites-ecto, highlighted in
+@fig-signif-diff-metabolites-ectoderm. From the UMAP representing the
+full LCMS data for the samples in two dimensions @fig-ecto-umap, the
+QH01 cell line clusters away from the rest of the samples for ectodermal
+differentiation.
+
+#### Significantly different metabolites in ectodermal differentiation
+
+```{r}
+#| cache: true
+
+#samples_to_remove <- c("X5 Ecto R4 QH01 D7","X5 Ecto R3 QH01 D7")
+
+ectoderm_df <- end_mat_df %>%
+  filter(differentiation_process == "Ecto", day==7) %>%
+  #filter(!sample_name == samples_to_remove)%>%
+  ungroup()
+
+m_ecto <-
+  lmer(
+    scaled_peak_area ~ 0 + metabolite + cell_line + 
+      metabolite:cell_line + (1 | run) +
+      (1 | sample_name),
+    data = ectoderm_df,
+    control = customControl
+  )
+broom.mixed::tidy(m_ecto) -> m_ecto_summary #%>% filter(!str_detect(term, "gene_name"))
+
+```
+
+```{r}
+#| label: tbl-signif-diff-metabolites-ecto
+#| tbl-cap: "Results from the mixed-effects model based on the ectodermally differentiated material (D7) cells, with the L01 cell line as a baseline.The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05."
+m3_sum_df <- m_ecto_summary %>% 
+  mutate(metabolite = str_extract(term, regex("metabolite(.*):")),
+         cell_line = str_extract(term, regex("cell_line(.*)")))%>%
+  mutate(cell_line = str_replace(cell_line, "cell_line", ""),
+         metabolite = str_replace(metabolite, "metabolite",""))
+
+m3_sum_df %>% 
+  filter(!is.na(metabolite),
+         !is.na(cell_line)) %>% 
+  group_by(cell_line) %>%
+  summarise(Total_significantly_different_metabolites=sum(p.value<0.05)) %>% 
+  rename(
+    `Cell line` = cell_line, 
+    # `Effect estimate`=estimate,
+    `Total significantly different metabolites` = Total_significantly_different_metabolites,
+    # `T-statistic` = statistic,
+  ) %>% 
+  kable(booktabs=T, digits=3) %>% 
+  kable_styling()
+
+```
+
+```{r}
+#| label: fig-signif-diff-metabolites-ectoderm
+#| fig-cap: Plot from result of mixed-effects model based on the starting material (D7) cells, with the L01 cell line as a baseline.The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05.
+#| fig-width: 5
+#| fig-height: 4
+plot_df <- m3_sum_df %>% 
+  filter(!is.na(metabolite),
+         !is.na(cell_line)) %>% 
+  mutate(metabolite=str_replace(metabolite, ":", ""))
+plot_df %>% 
+  ggplot(aes(x=estimate, y=-log10(p.value), color=cell_line)) + 
+  geom_point() + 
+  geom_label_repel(data=plot_df %>% filter(p.value<0.05),
+                   aes(label=metabolite)) +
+  scale_color_brewer("Cell line", type="qual", palette=2) + 
+  labs(x = "Estimate",
+       y = "-log10 (P-value)") +
+  theme_classic()
+```
+
+#### UMAP of ectodermal differentiation
+
+```{r}
+#| label: fig-ecto-umap
+#| fig-cap: Samples for all cell lines from the ectoderm differentiation process plotted in UMAP space.
+#| fig-width: 8
+#| fig-height: 4
+
+matrix_df_ecto <- sample_df %>%
+  select(
+    sample_name,
+    finalised_normalised_peak_area,
+    metabolite,
+    differentiation_process,
+    cell_line,
+    day
+  ) %>%
+  filter(cell_line != "Fresh Media") %>% 
+  group_by(metabolite) %>%
+  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = finalised_normalised_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  ungroup() %>%
+  column_to_rownames(var = "sample_name") %>%
+  as.matrix()
+
+
+
+u <- umap(matrix_df_ecto)
+
+u_layout <-
+  u$layout %>% data.frame() %>% rownames_to_column("sample_name")
+names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
+
+
+u_layout %>% left_join(sample_df) %>%
+  filter(differentiation_process=="Ecto")%>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = day,
+    shape = cell_line
+  ))  +
+  geom_point() +
+  theme_classic() +
+  #scale_colour_brewer("day", type="", palette=2)+
+  scale_color_viridis_c("day") +
+  scale_shape("Cell line") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p1
+
+
+u_layout %>% left_join(sample_df) %>%
+  filter(differentiation_process=="Ecto")%>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = cell_line,
+    shape = as.factor(day),
+  ))  +
+  geom_point() +
+  theme_classic() +
+  scale_colour_brewer("Cell line", type="qual", palette=2)+
+  # scale_color_viridis_c("day") +
+  scale_shape("Day") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p2
+
+ggarrange(
+  p1,
+  p2,
+  labels = c(
+    "a) Ecto differentiation coloured by day",
+    "b) Ecto differentiation coloured by cell line"
+  ),
+  nrow = 1,
+  ncol = 2,
+  hjust = 0,
+  vjust = 1,
+  font.label = list(size = 10)
+)
+
+```
+
+#### PCA (Ectodermal differentiation)
+
+```{r}
+#Calculate PCA on endo data and find metabolites which are explaining 
+# highest amount of variance. Using the scaled_peak_area.
+
+pca_df_ecto <- sample_df %>%
+  select(
+    sample_name,
+    scaled_peak_area,
+    metabolite,
+    differentiation_process,
+    cell_line,
+    day
+  ) %>%
+  filter(cell_line != "Fresh Media", differentiation_process == "Ecto") %>% 
+  group_by(metabolite) %>%
+  mutate(scaled_peak_area = replace_na(scaled_peak_area, 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = scaled_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  ungroup() %>%
+  column_to_rownames(var = "sample_name") %>%
+  as.matrix()
+
+###Visulaize sample samples causing skewed PCA
+# fviz_pca_ind(pc_ecto, axes = c(1, 2), geom = c("point", "text"),
+#        label = "all", invisible = "none", labelsize = 4,
+#        col.ind = "contrib",
+#        gradiet.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+#        pointsize = 2, habillage = "none",
+#        addEllipses = FALSE, ellipse.level = 0.95,
+#        col.ind.sup = "blue", alpha.ind = 1,
+#        select.ind = list(name = NULL, cos2 = NULL, contrib = NULL),
+#        jitter = list(what = "label", width = NULL, height = NULL))
+
+# Remove samples causing PCA skewness
+samples_to_remove <- c("X5 ECTO R4 QH01 D7","X5 ECTO R3 QH01 D7")
+
+pca_df_ecto <- pca_df_ecto[!(row.names(pca_df_ecto) %in% samples_to_remove),]
+
+pca_df_ecto <- pca_df_ecto[ , which(apply(pca_df_ecto, 2, var) != 0)]
+
+# Maybe SVD
+
+pc_ecto <- prcomp(pca_df_ecto,
+             center = TRUE,
+            scale. = TRUE)
+
+
+reference_df_ecto <- data.frame(pc_ecto$x) %>% rownames_to_column("sample_name") %>% 
+  left_join(sample_df %>% distinct(sample_name, day, differentiation_process, run,cell_line))
+
+s <- summary(pc_ecto)
+
+outlier_df <- reference_df_ecto %>% filter(PC2 > 9 | PC2 < -10) %>% distinct(PC1, PC2, sample_name)
+
+loadings_df <- get_pca_var(pc_ecto)$coord %>% data.frame() %>% rownames_to_column("metabolite") %>% 
+  mutate(normalised_contribution = sqrt(Dim.1 ^ 2 + Dim.2 ^2)) %>% 
+  arrange(desc(abs(normalised_contribution))) %>% head(10)
+
+pca_scaling <- 6
+
+reference_df_ecto %>% ggplot(aes(x=PC1, y=PC2)) + 
+  geom_point(aes(colour=day, shape=cell_line))+
+  scale_colour_viridis("Day", option="plasma") +
+  scale_x_continuous(paste0("PC1 (", formatC(s$importance[2, 1]*100, digits = 1, format = "f"), "%)"))+
+  scale_y_continuous(paste0("PC2 (", formatC(s$importance[2, 2]*100, digits = 1, format = "f"), "%)"))+
+  geom_label_repel(data=outlier_df,
+             aes(label=sample_name), size=3, min.segment.length = 0)+
+  theme_classic()+ 
+   geom_segment(data=loadings_df, aes(x=0, y=0, xend=Dim.1*pca_scaling, yend=Dim.2*pca_scaling),
+             arrow = arrow(length = unit(0.03, "npc"))) + 
+  geom_label_repel(data=loadings_df,
+             aes(label=metabolite, x=Dim.1*pca_scaling,
+                 y=Dim.2*pca_scaling),
+             size=3, min.segment.length = 0, max.overlaps=Inf) + 
+  scale_shape("Cell line")
+
+```
+
+```{r}
+#| label: fig-ecto-barplot
+#| fig-cap: Barplot showing highest contributing metabolites in PCA1 and PCA2 collectively for ectodermal differentiation.
+#| fig-width: 5
+#| fig-height: 4
+#Plot the metabolites as bar chart ordered by their contribution to
+# explained variance
+
+fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 12) + theme_classic()
+```
+
+### Mesoderm
+
+Cell line QH01 and RCiB10 indicated significant differences to the
+baseline cell-line of L01 while CL01 shows only a slight difference to
+L01, @tbl-signif-diff-metabolites-meso, highlighted in
+@fig-signif-diff-metabolites-mesoderm. From the UMAP representing the
+full LCMS data for the samples in two dimensions @fig-meso-umap, the
+QH01 and RCiB10 cell line clusters away from the rest of the samples for
+ectodermal differentiation.
+
+#### Significantly different metabolites in mesodermal differentiation
+
+```{r}
+#| cache: true
+mesoderm_df <- end_mat_df %>%
+  filter(differentiation_process == "Meso") %>% 
+  ungroup()
+m_meso <-
+  lmer(
+    scaled_peak_area ~ 0 + metabolite + cell_line + 
+      metabolite:cell_line + (1 | run) +
+      (1 | sample_name),
+    data = mesoderm_df,
+    control = customControl
+  )
+broom.mixed::tidy(m_meso) -> m_meso_summary #%>% filter(!str_detect(term, "gene_name"))
+```
+
+```{r}
+#| label: tbl-signif-diff-metabolites-meso
+#| tbl-cap: "Results from the mixed-effects model based on the mesodermally differentiated cells, with the L01 cell line as a baseline.The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05."
+m4_sum_df <- m_meso_summary %>% 
+  mutate(metabolite = str_extract(term, regex("metabolite(.*):")),
+         cell_line = str_extract(term, regex("cell_line(.*)")))%>%
+  mutate(cell_line = str_replace(cell_line, "cell_line", ""),
+         metabolite = str_replace(metabolite, "metabolite",""))
+
+m4_sum_df %>% 
+  filter(!is.na(metabolite),
+         !is.na(cell_line)) %>% 
+  group_by(cell_line) %>%
+  summarise(Total_significantly_different_metabolites=sum(p.value<0.05)) %>% 
+  rename(
+    `Cell line` = cell_line, 
+    # `Effect estimate`=estimate,
+    `Total significantly different metabolites` = Total_significantly_different_metabolites,
+    # `T-statistic` = statistic,
+  ) %>% 
+  kable(booktabs=T, digits=3) %>% 
+  kable_styling()
+
+```
+
+```{r}
+#| label: fig-signif-diff-metabolites-mesoderm
+#| fig-cap: Plot from result of mixed-effects model based mesodermally differenciated cells, with the L01 cell line as a baseline.The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05.
+#| fig-width: 5
+#| fig-height: 4
+plot_df <- m4_sum_df %>% 
+  filter(!is.na(metabolite),
+         !is.na(cell_line)) %>% 
+  mutate(metabolite=str_replace(metabolite, ":", ""))
+plot_df %>% 
+  ggplot(aes(x=estimate, y=-log10(p.value), color=cell_line)) + 
+  geom_point() + 
+  geom_label_repel(data=plot_df %>% filter(p.value<0.05),
+                   aes(label=metabolite)) +
+  scale_color_brewer("Cell line", type="qual", palette=2) + 
+  labs(x = "Estimate",
+       y = "-log10 (P-value)") +
+  theme_classic()
+```
+
+#### UMAP of mesodermal differentiation
+
+```{r}
+#| label: fig-meso-umap
+#| fig-cap: Samples for all cell lines from the mesoderm differentiation process plotted in UMAP space.
+#| fig-width: 8
+#| fig-height: 4
+
+matrix_df_meso <- sample_df %>%
+  select(
+    sample_name,
+    finalised_normalised_peak_area,
+    metabolite,
+    differentiation_process,
+    cell_line,
+    day
+  ) %>%
+  filter(cell_line != "Fresh Media") %>% 
+  group_by(metabolite) %>%
+  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = finalised_normalised_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  ungroup() %>%
+  column_to_rownames(var = "sample_name") %>%
+  as.matrix()
+
+
+
+u <- umap(matrix_df_meso)
+
+u_layout <-
+  u$layout %>% data.frame() %>% rownames_to_column("sample_name")
+names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
+
+
+u_layout %>% left_join(sample_df) %>%
+  filter(differentiation_process=="Meso")%>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = day,
+    shape = cell_line
+  ))  +
+  geom_point() +
+  theme_classic() +
+  #scale_colour_brewer("day", type="", palette=2)+
+  scale_color_viridis_c("day") +
+  scale_shape("Cell line") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p1
+
+
+
+u_layout %>% left_join(sample_df) %>%
+  filter(differentiation_process=="Meso")%>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = cell_line,
+    shape = as.factor(day),
+  ))  +
+  geom_point() +
+  theme_classic() +
+  scale_colour_brewer("Cell line", type="qual", palette=2)+
+  # scale_color_viridis_c("day") +
+  scale_shape("Day") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p2
+
+ggarrange(
+  p1,
+  p2,
+  labels = c(
+    "a) Meso differentiation coloured by day",
+    "b) Meso differentiation coloured by cell line"
+  ),
+  nrow = 1,
+  ncol = 2,
+  hjust = 0,
+  vjust = 1,
+  font.label = list(size = 10)
+)
+
+
+```
+
+#### PCA (Mesodermal differentiation)
+
+```{r}
+# TODO calculate PCA on endo data and find metabolites which are explaining 
+# highest amount of variance. Using the scaled_peak_area.
+
+pca_df_meso <- sample_df %>%
+  select(
+    sample_name,
+    scaled_peak_area,
+    metabolite,
+    differentiation_process,
+    cell_line,
+    day
+  ) %>%
+  filter(cell_line != "Fresh Media", differentiation_process == "Meso") %>% 
+  group_by(metabolite) %>%
+  mutate(scaled_peak_area = replace_na(scaled_peak_area, 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = scaled_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  ungroup() %>%
+  column_to_rownames(var = "sample_name") %>%
+  as.matrix()
+
+##Visualize samples causing skewness n PCA
+# fviz_pca_ind(pc_meso, axes = c(1, 2), geom = c("point", "text"),
+#        label = "all", invisible = "none", labelsize = 4,
+#        col.ind = "contrib",
+#        gradiet.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+#        pointsize = 2, habillage = "none",
+#        addEllipses = FALSE, ellipse.level = 0.95,
+#        col.ind.sup = "blue", alpha.ind = 1,
+#        select.ind = list(name = NULL, cos2 = NULL, contrib = NULL),
+#        jitter = list(what = "label", width = NULL, height = NULL))
+
+##Remove samples causing skewness in PCA
+samples_to_remove <- c("X5 MESO R5 RCiB10 D1","X5 MESO R3 L01 D4")
+
+pca_df_meso <- pca_df_meso[!(row.names(pca_df_meso) %in% samples_to_remove),]
+
+pca_df_meso <- pca_df_meso[ , which(apply(pca_df_meso, 2, var) != 0)]
+
+# Maybe SVD
+
+pc_meso <- prcomp(pca_df_meso,
+             center = TRUE,
+            scale. = TRUE)
+
+
+
+
+reference_df_meso <- data.frame(pc_meso$x) %>% rownames_to_column("sample_name") %>% 
+  left_join(sample_df %>% distinct(sample_name, day, differentiation_process, run,cell_line))
+
+s <- summary(pc_meso)
+
+outlier_df <- reference_df_meso %>% filter(PC2 > 9 | PC2 < -10) %>% distinct(PC1, PC2, sample_name)
+
+loadings_df <- get_pca_var(pc_meso)$coord %>% data.frame() %>% rownames_to_column("metabolite") %>% 
+  mutate(normalised_contribution = sqrt(Dim.1 ^ 2 + Dim.2 ^2)) %>% 
+  arrange(desc(abs(normalised_contribution))) %>% head(10)
+
+pca_scaling <- 4
+
+reference_df_meso %>% ggplot(aes(x=PC1, y=PC2)) + 
+  geom_point(aes(colour=day, shape=cell_line))+
+  scale_colour_viridis("Day", option="plasma") +
+  scale_x_continuous(paste0("PC1 (", formatC(s$importance[2, 1]*100, digits = 1, format = "f"), "%)"))+
+  scale_y_continuous(paste0("PC2 (", formatC(s$importance[2, 2]*100, digits = 1, format = "f"), "%)"))+
+  geom_label_repel(data=outlier_df,
+             aes(label=sample_name), size=3, min.segment.length = 0)+
+  theme_classic()+ 
+   geom_segment(data=loadings_df, aes(x=0, y=0, xend=Dim.1*pca_scaling, yend=Dim.2*pca_scaling),
+             arrow = arrow(length = unit(0.03, "npc"))) + 
+  geom_label_repel(data=loadings_df,
+             aes(label=metabolite, x=Dim.1*pca_scaling,
+                 y=Dim.2*pca_scaling),
+             size=3, min.segment.length = 0, max.overlaps=Inf) + 
+  scale_shape("Cell line")
+
+
+
+```
+
+```{r}
+#| label: fig-meso-barplot
+#| fig-cap: Barplot showing highest contributing metabolites in PCA1 and PCA2 collectively for mesodermal differentiation.
+#| fig-width: 5
+#| fig-height: 4
+
+#Plot the metabolites as bar chart ordered by their contribution to explained variance
+
+fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 15) + theme_classic()
+```
+
+## Hypothesis 3: Variability between differentiation processes
+
+By ignoring the differences between cell lines, we can test for significant
+differences between the differentiation processes themselves (i.e. testing
+hypothesis 3). To do so, a mixed-effect model is created that takes into
+account the 
+
+```{r}
+#| cache: true
+
+diff_process_df <- end_mat_df %>% 
+  bind_rows(sample_df %>% filter(day == 1) %>% 
+              mutate(differentiation_process = "Pluri")) %>% ungroup() %>% 
+  mutate(differentiation_process = factor(differentiation_process) %>% 
+           relevel(ref = "Pluri"))
+m_diff_process <-
+  lmer(
+    scaled_peak_area ~ 0 + metabolite + (1 | run) + differentiation_process + 
+      differentiation_process:metabolite + 
+      (1 | sample_name),
+    data = diff_process_df,
+    control = customControl
+  )
+broom.mixed::tidy(m_diff_process) -> diff_process_sum #%>% filter(!str_detect(term, "gene_name"))
+```
+
+
+
+
+```{r}
+#| label: tbl-signif-diff-metabolites-all
+#| tbl-cap: "Results from the mixed-effects model on all fully differentiated cells, with the pluripotent cells as a baseline.The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05."
+
+diff_process_sum_df <- diff_process_sum %>% 
+  mutate(metabolite = str_extract(term, regex("metabolite(.*):")),
+          diff_process = str_extract(term, regex("differentiation_process(.*)"))) %>%
+  mutate(diff_process = str_replace(diff_process, "differentiation_process", ""),
+         metabolite = str_replace(metabolite, "metabolite",""))
+
+diff_process_sum_df %>% 
+  filter(!is.na(metabolite),
+         !is.na(diff_process)) %>% 
+  group_by(diff_process) %>%
+  summarise(Total_significantly_different_metabolites=sum(p.value<0.05)) %>% 
+  rename(
+    `Differentiation process` = diff_process, 
+    # `Effect estimate`=estimate,
+    `Total significantly different metabolites` = Total_significantly_different_metabolites,
+    # `T-statistic` = statistic,
+  ) %>% 
+  kable(booktabs=T, digits=3) %>% 
+  kable_styling()
+
+```
+
+```{r}
+#| label: fig-signif-diff-metabolites-all
+#| fig-cap: Plot from result of mixed-effects model based on the all cells, with the pluripotent cells as a baseline.The total significantly different metabolites represents the number of significant interactions from the mixed-effects model based on P-value < 0.05.
+#| fig-width: 5
+#| fig-height: 4
+plot_df <- diff_process_sum_df %>% 
+
+  filter(!is.na(metabolite),
+         !is.na(diff_process)) %>% 
+  mutate(metabolite=str_replace(metabolite, ":", ""))
+plot_df %>% 
+  ggplot(aes(x=estimate, y=-log10(p.value), color=diff_process)) + 
+  geom_point() + 
+  geom_label_repel(data=plot_df %>% filter(p.value<0.05),
+                   aes(label=metabolite)) +
+  scale_color_brewer("Differentiation process", type="qual", palette=2) + 
+  labs(x = "Estimate",
+       y = "-log10 (P-value)") +
+  theme_classic()
+```
+
+## Combined analysis on all samples
+
+Analysis was also performed on all samples from across the four cell
+lines and four differentiation processes. From this, a picture emerges
+of distinct clusters for each differentiation process, generally
+separating by cell line within that cluster (@fig-all-umap,@fig-day-umap
+and @fig-all-sample-metabolites-heatmap).
+
+Ectodermally-differentiated cells are generally the most similar to the
+day 1 (pluripotent) cells, whilst the mesoderm and endoderm processes
+generate more distinct cell lines on this LC-MS panel.
+
+
+### Mixed-effects model on all samples
+
+```{r}
+
+diff_process_df <- end_mat_df %>% 
+  bind_rows(sample_df %>% filter(day == 1) %>% 
+              mutate(differentiation_process = "Pluri")) %>% ungroup() %>% 
+  mutate(differentiation_process = factor(differentiation_process) %>% 
+           relevel(ref = "Pluri")) %>% 
+  filter(metabolite != "2-Isopropylmalic acid")
+m_diff_process <-
+  lmer(
+    scaled_peak_area ~ 0 + metabolite + (1 | run) + differentiation_process + 
+      differentiation_process:metabolite + cell_line:metabolite + cell_line:differentiation_process + 
+      (1 | sample_name),
+    data = diff_process_df,
+    control = customControl
+  )
+broom.mixed::tidy(m_diff_process) -> diff_process_sum #%>% filter(!str_detect(term, "gene_name"))
+
+diff_process_sum %>% 
+  mutate(metabolite = str_extract(term, regex("(?<=metabolite)(.*)(?=:)")),
+          diff_process = str_extract(term, regex("(?<=differentiation_process)[A-z]*")),
+          cell_line = str_extract(term, regex("(?<=cell_line)(.*)$"))) %>%
+  # mutate(diff_process = str_replace(diff_process, "differentiation_process", ""),
+         # metabolite = str_replace(metabolite, "metabolite",""),
+         # cell_line = str_replace(cell_line, "cell_line","")) %>% 
+  select(metabolite, diff_process, cell_line, estimate, std.error, statistic, p.value) %>% 
+  filter(!is.na(metabolite) | !is.na(diff_process) | !is.na(cell_line)) %>% 
+  mutate(p_val_str=symnum(p.value, 
+                     symbols   = c("***","**","*",".",""),
+                     cutpoints = c(0,  .001,.01,.05, .1, 1),
+                     corr      = FALSE
+                   )) -> combined_me_results_df
+```
+
+```{r}
+#| label: fig-signif-diff-metabolites-all-estimates
+#| fig-cap: Results of mixed-effects model based on the all samples, with the pluripotent L01 cells as a baseline. Colours represent estimates from the mixed-effects model and asterisks denote significance. 
+#| fig-width: 10
+#| fig-height: 14
+combined_me_results_df %>% 
+  filter(!is.na(metabolite), !is.na(diff_process)) %>% 
+  ggplot(aes(x=diff_process, y= reorder(metabolite, estimate))) + 
+  geom_tile(aes(fill=estimate)) + 
+  geom_text(aes(label=p_val_str), colour="white") + 
+  scale_fill_viridis("Estimate",option="inferno") + 
+  xlab("Differentiation process") + 
+  ylab("Metabolite") + 
+  theme_classic() -> p1
+
+
+combined_me_results_df %>% 
+  filter(!is.na(metabolite), !is.na(cell_line)) %>% 
+  ggplot(aes(x=cell_line, y= reorder(metabolite, estimate))) + 
+  geom_tile(aes( fill=estimate)) + 
+  geom_text(aes(label=p_val_str), colour="white") + 
+  scale_fill_viridis("Estimate", option="inferno") + 
+  xlab("Cell line") + 
+  ylab("Metabolite") + 
+  theme_classic() -> p2
+
+combined_me_results_df %>% 
+  filter(!is.na(diff_process), !is.na(cell_line)) %>% 
+  ggplot(aes(x=cell_line, y= reorder(diff_process, estimate))) +
+  geom_tile(aes(fill=estimate)) + 
+  geom_text(aes(label=p_val_str), colour="white") + 
+  scale_fill_viridis("Estimate", option="inferno") + 
+  xlab("Cell line") + 
+  ylab("Differentiation process") + 
+  theme_classic() -> p3
+ggarrange(p1, p2, p3, labels=c("a) Metabolite effects associated with differentiation procces",
+                               "b) Metabolite effects associated with cell line",
+                               "c) Differentiation effects associated with cell line"),
+  ncol = 2,
+  nrow=2,
+  hjust = 0,
+  vjust = 1,
+  font.label = list(size = 10), heights = c(2, 0.4))
+
+
+pdf(file.path(figure_dir, "cira_me_results_all_diff.pdf"), 4, 12)
+print(p1)
+dev.off()
+
+
+pdf(file.path(figure_dir, "cira_me_results_all_cell_line.pdf"), 4, 12)
+print(p2)
+dev.off()
+
+pdf(file.path(figure_dir, "cira_me_results_all_cell_line_diff.pdf"), 5, 5)
+print(p3)
+dev.off()
+
+```
+
+### Hierarchical clustering of filtered metabolites across all samples
+
+```{r}
+#| label: fig-all-sample-metabolites-heatmap
+#| fig-cap: Heatmap indicating the normalised peak area for all samples. Metabolites (y axis) and samples (x axis) are ordered according to hierarchical clustering and annotated as per differentiation process, cell line and days of experiment.
+#| fig-height: 10
+#| fig-width: 15
+
+#Create matrix for Heatmap
+
+
+plot_df <- sample_df %>%
+filter(differentiation_process != "Pluri",
+metabolite != "2-Isopropylmalic acid")
+
+clustering_mat <- plot_df %>%
+  select(
+    sample_name,
+    metabolite,
+    finalised_normalised_peak_area,
+    differentiation_process,
+    cell_line
+  ) %>%
+  ungroup() %>% 
+  distinct() %>%
+  group_by(metabolite) %>%
+  mutate(scaled_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = scaled_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  column_to_rownames(var = "sample_name") %>%
+  as.matrix() %>% t()
+
+
+#Create annotation dataframe
+ann_df <-
+  plot_df %>% 
+  ungroup() %>% 
+  distinct(sample_name, cell_line, differentiation_process, day) %>%
+  mutate(
+    day = as.character(replace_na(day, 0))
+  ) %>%
+  rename(`Differentiation Process` = differentiation_process, `Cell line` =
+           cell_line,`Day` = day ) %>%
+  column_to_rownames("sample_name")
+
+
+anno_colors <-
+  list(
+    "Differentiation Process" = c(
+      "Ecto" = "#0FA7A9",
+      "Endo" = "#7570B3",
+      "Fresh Media" = "#ffffff",
+      "Meso" = "#D95F02"
+      
+    ),
+    "Cell line" = c(
+      "CL01" = "#000000",
+      "L01" = "#db0b85",
+      "QH01" = "#0FA916",
+      "RCiB10" = "#ffcd37",
+      "Fresh Media" = "#ffffff"
+    ),
+    "Day" = c(
+      "0" = "#ffffff",
+      "1" = "#fda5b4",
+      "3" = "#ddaadd",
+      "4" = "#669573",
+      "5" = "#0F66A9",
+      "7" = "#A91D0F"
+    )
+  )
+
+
+pheatmap(
+  clustering_mat,
+  #main = "Hierarchical clustering of metabolites across all samples",
+  ylab = "Metabolite",
+  trace = "none",
+  tracecol = "black",
+  annotation_col = ann_df,
+  annotation_colors = anno_colors,
+  annotation_names_col = FALSE,
+  border_color = "grey60",
+  cluster_cols = TRUE,
+  cellwidth = 6,
+  cellheight = 9,
+  fontsize_row = 8,
+  fontsize_number = 1,
+  show_colnames = FALSE
+) -> pheat
+pdf(file.path(figure_dir, "cira_heatmap_all.pdf"), 12, 12)
+print(pheat)
+dev.off()
+
+
+```
+
+### UMAP by each differentiation process across all cell-lines
+
+```{r}
+#| label: fig-all-umap
+#| fig-cap: Samples from starting day material (QC passed metabolites) plotted in UMAP space. 
+
+#| fig-width: 6
+#| fig-height: 8
+
+matrix_df <- sample_df %>%
+  select(
+    sample_name,
+    finalised_normalised_peak_area,
+    metabolite,
+    differentiation_process,
+    cell_line,
+    day
+  ) %>%
+  filter(cell_line != "Fresh Media", differentiation_process != "Pluri") %>% 
+  group_by(metabolite) %>%
+  mutate(finalised_normalised_peak_area = replace_na(scale(finalised_normalised_peak_area), 0)) %>%
+  pivot_wider(
+    id_cols = sample_name,
+    names_from = metabolite,
+    values_from = finalised_normalised_peak_area,
+    values_fn = mean,
+    values_fill = 0
+  ) %>%
+  ungroup() %>%
+  column_to_rownames(var = "sample_name") %>%
+  as.matrix()
+
+
+
+u <- umap(matrix_df)
+
+
+u_layout <-
+  u$layout %>% data.frame() %>% rownames_to_column("sample_name")
+names(u_layout) <- c("sample_name", "UMAP1", "UMAP2")
+
+u_layout %>% left_join(sample_df) %>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = day,
+    shape = cell_line
+  ))  +
+  geom_point() +
+  theme_classic() +
+  #scale_colour_brewer("day", type="", palette=2)+
+  scale_color_viridis_c("Day") +
+  scale_shape("Cell line") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p1
+
+
+u_layout %>% left_join(sample_df) %>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = cell_line,
+    shape = as.factor(day),
+  ))  +
+  geom_point() +
+  theme_classic() +
+  scale_colour_brewer("Cell line", type="qual", palette=2)+
+  # scale_color_viridis_c("day") +
+  scale_shape("Day") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p2
+
+u_layout %>% left_join(sample_df) %>%
+  mutate(day = ifelse(is.na(day), 0, day)) %>%
+  ggplot(aes(
+    x = UMAP1,
+    y = UMAP2,
+    colour = differentiation_process,
+    shape = as.factor(cell_line),
+  ))  +
+  geom_point() +
+  theme_classic() +
+  scale_colour_brewer("Differentiation process", type="qual", palette=3)+
+  # scale_color_viridis_c("day") +
+  scale_shape("Cell line") +
+  labs(x = "UMAP1",
+       y = "UMAP2") +
+  #facet_wrap( ~ differentiation_process, ncol = 3) +
+  theme(panel.border = element_rect(colour = "black", fill = NA),
+        aspect.ratio = 1.0) -> p3
+
+ggarrange(
+  p1,
+  p2,
+  p3,
+  labels = c(
+    "a) Differentiation coloured by day",
+    "b) Differentiation coloured by cell line",
+    "c) Differentiation coloured by process"
+  ),
+  nrow = 2,
+  ncol = 2,
+  hjust = 0,
+  vjust = 1,
+  font.label = list(size = 10), align="v"
+) -> gga1
+pdf(file.path(figure_dir, "cira_umap_day_all.pdf"), 6, 6)
+print(p1 + ggtitle("Differentiation coloured by day"))
+dev.off()
+
+pdf(file.path(figure_dir, "cira_umap_cell_line_all.pdf"), 6, 6)
+print(p2+ ggtitle("Differentiation coloured by cell line"))
+dev.off()
+
+pdf(file.path(figure_dir, "cira_umap_diff_process_all.pdf"), 6, 6)
+print(p3 + ggtitle("Differentiation coloured by process"))
+dev.off()
+
+pdf(file.path(figure_dir, "cira_umap_all.pdf"), 12, 12)
+print(gga1)
+dev.off()
+
+```
+
+# Conclusion
+
+The analysis performed here uses LCMS data from multiple biological
+replicates to examine if biomarkers are differentiation process specific
+or cell line specific. If significant differences are observed between
+two cell lines for a given cell state (pluripotent, endoderm, mesoderm
+or ectoderm), that would lend support for sending samples from those
+cell lines for scRNA-seq.
+
+Throughout all the analyses, material from a given cell line is most
+similar to other material from the same cell line (i.e. the highest
+similarity is between biological replicates), with only a few exceptions
+(eg.QH01 @fig-signif-diff-metabolites-hyp4.1) . High similarity between
+biological replicates suggests high reproducibility of the biological
+process.
+
+Analysis from the starting material (@tbl-signif-diff-metabolites,
+@fig-signif-diff-metabolites and @fig-day_one_umap) suggests that there
+are already significant differences between all cell lines, with the
+QH01 appearing especially different. In contrast, the RCiB10 and CL01
+lines appear the most similar to L01, as expected.
+
+Across the differentiation processes, the QH01 line continues to appear
+different to the other cell lines. This effect is observed most strongly
+in the ectoderm differentiation process where the QH01 starting material
+already appears to be closer to the day 7, rather than day
+1(@fig-ecto-umap) material from the other cell lines. There are also
+either a significant number of differentially expressed markers
+(interactions in the mixed-effects model) or a total difference from the
+other lines, for the other differentiation processes.
+
+Taken together, the results indicate that L01,CL01, RCiB10 and QH01 form
+three distinct groups, as expected. There are observed differences in
+every differentiation process and within the starting material. For
+final day, cell line QH01 shows differences for ectodermal
+@tbl-signif-diff-metabolites-ecto differentiation process and all cell
+lines showcased differences for mesodermal differentiation process
+@tbl-signif-diff-metabolites-meso .

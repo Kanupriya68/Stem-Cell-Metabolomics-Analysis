@@ -16,7 +16,10 @@ con <- DBI::dbConnect(
   password = key_get("aws", key_get("aws", "database_user"))
 )
 
-
+figure_dir <- file.path(here::here(), "figures")
+if(!file.exists(figure_dir)){
+  dir.create(figure_dir)
+}
 
 peaks_df <- tbl(con, "lcms_experiment_results") %>%
   left_join(tbl(con, "lcms_experiment_setup")) %>%
@@ -51,7 +54,7 @@ sample_df <- peaks_df %>%
                            "[A-Z][A-Z][0-9][0-9] |[A-Z][A-Z][a-z][A-Z][0-9][0] |[A-Z][0-9][0-9]"
                          )
                        )
-    ),
+    ) %>% str_trim(),
     rep = str_extract(sample_name, regex("R[0-9]")),
     dilution = str_extract(sample_name, regex("X[0-9]")),
     experiment_id = str_extract(experiment_id, regex("IND-EXP-[0-9]*")),

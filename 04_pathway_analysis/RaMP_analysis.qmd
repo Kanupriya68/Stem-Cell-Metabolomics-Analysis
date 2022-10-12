@@ -1,0 +1,102 @@
+---
+title: "CiRA LC-MS Lineage Bias Analysis - Pathway Analysis"
+author: "Sam Thompson"
+format:
+  html:
+    page-layout: article
+    self-contained: true
+    code-line-numbers: true
+    code-block-bg: true
+    code-block-border-left: "#30BBF0"
+    code-copy: true
+    code-link: true
+    theme:
+      light: united
+      dark: darkly
+    code-fold: false
+    code-tools:
+      source: true
+      toggle: false
+      caption: none
+    fig-align: center
+    fig-width: 9
+    fig-dpi: 150
+    fig-format: png
+    fig-responsive: true
+    number-sections: true
+    number-depth: 3
+    toc: true
+    toc-depth: 3
+    html-math-method: katex
+execute:
+  echo: false
+  message: false
+  warning: false
+editor_options:
+  markdown:
+    wrap: 72
+---
+
+```{r setup}
+library(tidyverse)
+library(readxl)
+library(dbplyr)
+library(RPostgres)
+library(keyring)
+library(ggforce)
+library(ggrepel)
+library(ggpubr)
+# library(ggfortify) # TODO remove
+library(viridis)
+library(pheatmap)
+library(RColorBrewer)
+library(umap)
+library(lme4)
+library(kableExtra)
+library(factoextra)
+library(FactoMineR)
+library(KEGGREST)
+library(igraph)
+library(magrittr)
+
+        
+source("../02_lcms_analysis/metabolite_base.R")
+source("../src/kegg.R")
+
+qc_passed_metabolites <-
+read.csv(file.path("../data", "detected_metabolites.csv"))
+
+
+# These are samples which failed the QC checks
+excluded_lcds <-
+c(
+  "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
+  "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
+  "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
+  "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd",
+  "X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd"# Possible missing 2-isoprop?
+)
+
+sample_df <- sample_df %>%
+filter_failing_metabolites(threshold_ret_time = 120,
+                           signal_threshold = 0.5) %>% 
+group_by(metabolite) %>%
+mutate(scaled_peak_area = scale(finalised_normalised_peak_area))%>%
+filter(metabolite %in% qc_passed_metabolites$metabolite) %>% 
+mutate(run=rep) %>% 
+select(-rep) %>% 
+filter(!(data_file %in% excluded_lcds))
+```
+
+
+## Introduction and motivation
+
+The CiRA project aims to characterise and assess for biases between four cell
+lines across three differentiation processes. As part of the characterisation, 
+LC-MS data was collected during the differentiation process. In this report,
+we detail pathway analysis performed using the Relational Database of
+Metabolic Pathways (RaMP), provided by the National Institute of Health.
+
+##
+
+

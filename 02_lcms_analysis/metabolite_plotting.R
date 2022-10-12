@@ -18,19 +18,20 @@ excluded_lcds <-
     "X5 ECTO R3 QH01 D7_Worklist Cira Run1_04042022_014.lcd",
     "X5 MESO R3 L01 D4_Worklist Cira Run1_04042022_027.lcd",
     "X5 MESO R5 RCiB10 D1_Worklist Cira Run1_04042022_008.lcd",
-    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd"  # Possible missing 2-isoprop?
+    "X5 ECTO R4 QH01 D7_Worklist CiRA Run 2_06042022_080.lcd",
+    "X5 MESO R3 QH01 D3_Worklist CiRA Run 7_13042022_079.lcd"# Possible missing 2-isoprop?
   )
 #Import sample df from metabolite_base and filter
 sample_df <-
+  sample_df %>% 
+  filter(!(data_file %in% excluded_lcds)) %>% 
   filter_failing_metabolites(
-    sample_df,
     threshold_ret_time = 120,
     threshold_ret_time_variance = 10,
     signal_threshold = 0.5
   ) %>%
   ungroup() %>%
-  mutate(cell_line = str_trim(cell_line)) %>%
-  filter(!(data_file %in% excluded_lcds))
+  mutate(cell_line = str_trim(cell_line))
 
 #Group sample df
 grouped_df <- sample_df %>%
@@ -164,6 +165,11 @@ QC_clustering_mat <- qc_s_df %>%
 
 
 set.seed(123)
+
+
+
+anno_colors <- list("Differentiation Process"=c("Ecto"="#0FA7A9","Endo"="#7570B3","Meso"="#D95F02"),
+                    "Cell line"=c("CL01"="#000000","L01"="#db0b85","QH01"="#0FA916","RCiB10"="#ffcd37"))
 pdf(file.path(figure_dir, "CiRA_metabolites_heatmap.pdf"),
     15,
     8)
