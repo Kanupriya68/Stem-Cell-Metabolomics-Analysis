@@ -1,5 +1,5 @@
 ---
-title: "CiRA LCMS Lineage bias Analysis"
+title: "CiRA LCMS Lineage Bias Analysis"
 author: "Kanupriya Pandey, Daniel White and Sam Thompson"
 format:
   html:
@@ -61,9 +61,9 @@ library(igraph)
 library(magrittr)
 library(ggraph)
 
-source("../src/kegg.R")
-source("../src/fella_funcs.R")
-source("../02_lcms_analysis/metabolite_base.R")
+source(file.path(here::here(), "src/kegg.R"))
+source(file.path(here::here(), "src/fella_funcs.R"))
+source(file.path(here::here(), "02_lcms_analysis/metabolite_base.R"))
 
 qc_passed_metabolites <-
   read.csv(file.path("../data", "detected_metabolites.csv"))
@@ -764,7 +764,8 @@ reference_df %>% ggplot(aes(x=PC1, y=PC2)) +
 #Plot the metabolites as bar chart ordered by their contribution to
 # explained variance
 
-fviz_contrib(pc, choice = "var", axes = 1:2, top = 20) + theme_classic()
+fviz_contrib(pc, choice = "var", axes = 1:2, top = 20) + theme_classic() + 
+  scale_x_discrete("Metabolite", guide = guide_axis(angle = 90))
 ```
 
 ### Ectoderm
@@ -1036,7 +1037,8 @@ reference_df_ecto %>% ggplot(aes(x=PC1, y=PC2)) +
 #Plot the metabolites as bar chart ordered by their contribution to
 # explained variance
 
-fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 12) + theme_classic()
+fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 12) + theme_classic() + 
+  scale_x_discrete("Metabolite", guide = guide_axis(angle = 90))
 ```
 
 ### Mesoderm
@@ -1308,7 +1310,8 @@ reference_df_meso %>% ggplot(aes(x=PC1, y=PC2)) +
 
 #Plot the metabolites as bar chart ordered by their contribution to explained variance
 
-fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 15) + theme_classic()
+fviz_contrib(pc_ecto, choice = "var", axes = 1:2, top = 15) + theme_classic() + 
+  scale_x_discrete("Metabolite", guide = guide_axis(angle = 90))
 ```
 
 ## Hypothesis 3: Variability between differentiation processes
@@ -1392,8 +1395,7 @@ plot_df %>%
 Analysis was also performed on all samples from across the four cell
 lines and four differentiation processes. From this, a picture emerges
 of distinct clusters for each differentiation process, generally
-separating by cell line within that cluster (@fig-all-umap,@fig-day-umap
-and @fig-all-sample-metabolites-heatmap).
+separating by cell line within that cluster (@fig-all-sample-metabolites-heatmap and @fig-all-umap).
 
 Ectodermally-differentiated cells are generally the most similar to the
 day 1 (pluripotent) cells, whilst the mesoderm and endoderm processes
@@ -1439,7 +1441,7 @@ diff_process_sum %>%
 ```{r}
 #| label: fig-signif-diff-metabolites-all-estimates
 #| fig-cap: Results of mixed-effects model based on the all samples, with the pluripotent L01 cells as a baseline. Colours represent estimates from the mixed-effects model and asterisks denote significance. 
-#| fig-width: 10
+#| fig-width: 12
 #| fig-height: 14
 combined_me_results_df %>% 
   filter(!is.na(metabolite), !is.na(diff_process)) %>% 
@@ -1480,19 +1482,19 @@ ggarrange(p1, p2, p3, labels=c("a) Metabolite effects associated with differenti
   vjust = 1,
   font.label = list(size = 10), heights = c(2, 0.4))
 
-
-pdf(file.path(figure_dir, "cira_me_results_all_diff.pdf"), 4, 12)
-print(p1)
-dev.off()
-
-
-pdf(file.path(figure_dir, "cira_me_results_all_cell_line.pdf"), 4, 12)
-print(p2)
-dev.off()
-
-pdf(file.path(figure_dir, "cira_me_results_all_cell_line_diff.pdf"), 5, 5)
-print(p3)
-dev.off()
+# 
+# pdf(file.path(figure_dir, "cira_me_results_all_diff.pdf"), 4, 12)
+# print(p1)
+# dev.off()
+# 
+# 
+# pdf(file.path(figure_dir, "cira_me_results_all_cell_line.pdf"), 4, 12)
+# print(p2)
+# dev.off()
+# 
+# pdf(file.path(figure_dir, "cira_me_results_all_cell_line_diff.pdf"), 5, 5)
+# print(p3)
+# dev.off()
 
 ```
 
@@ -1591,9 +1593,9 @@ pheatmap(
   fontsize_number = 1,
   show_colnames = FALSE
 ) -> pheat
-pdf(file.path(figure_dir, "cira_heatmap_all.pdf"), 12, 12)
+# pdf(file.path(figure_dir, "cira_heatmap_all.pdf"), 12, 12)
 print(pheat)
-dev.off()
+# dev.off()
 
 
 ```
@@ -1603,8 +1605,7 @@ dev.off()
 ```{r}
 #| label: fig-all-umap
 #| fig-cap: Samples from starting day material (QC passed metabolites) plotted in UMAP space. 
-
-#| fig-width: 6
+#| fig-width: 12
 #| fig-height: 8
 
 matrix_df <- sample_df %>%
@@ -1712,21 +1713,22 @@ ggarrange(
   vjust = 1,
   font.label = list(size = 10), align="v"
 ) -> gga1
-pdf(file.path(figure_dir, "cira_umap_day_all.pdf"), 6, 6)
-print(p1 + ggtitle("Differentiation coloured by day"))
-dev.off()
-
-pdf(file.path(figure_dir, "cira_umap_cell_line_all.pdf"), 6, 6)
-print(p2+ ggtitle("Differentiation coloured by cell line"))
-dev.off()
-
-pdf(file.path(figure_dir, "cira_umap_diff_process_all.pdf"), 6, 6)
-print(p3 + ggtitle("Differentiation coloured by process"))
-dev.off()
-
-pdf(file.path(figure_dir, "cira_umap_all.pdf"), 12, 12)
 print(gga1)
-dev.off()
+# pdf(file.path(figure_dir, "cira_umap_day_all.pdf"), 6, 6)
+# print(p1 + ggtitle("Differentiation coloured by day"))
+# dev.off()
+# 
+# pdf(file.path(figure_dir, "cira_umap_cell_line_all.pdf"), 6, 6)
+# print(p2+ ggtitle("Differentiation coloured by cell line"))
+# dev.off()
+# 
+# pdf(file.path(figure_dir, "cira_umap_diff_process_all.pdf"), 6, 6)
+# print(p3 + ggtitle("Differentiation coloured by process"))
+# dev.off()
+# 
+# pdf(file.path(figure_dir, "cira_umap_all.pdf"), 12, 12)
+# print(gga1)
+# dev.off()
 
 ```
 
@@ -1742,7 +1744,7 @@ cell lines for scRNA-seq.
 Throughout all the analyses, material from a given cell line is most
 similar to other material from the same cell line (i.e. the highest
 similarity is between biological replicates), with only a few exceptions
-(eg.QH01 @fig-signif-diff-metabolites-hyp4.1) . High similarity between
+(eg.QH01 @fig-signif-diff-metabolites) . High similarity between
 biological replicates suggests high reproducibility of the biological
 process.
 
