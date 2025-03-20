@@ -5,13 +5,14 @@ library(dbplyr)
 library(RPostgres)
 library(keyring)
 library(ggforce)
-
+library(here)
 library(viridis)
 library(pheatmap)
 library(RColorBrewer)
 library(umap)
+library(limma)
 
-source("02_lcms_analysis/metabolite_base.R")
+source("/02_lcms_analysis/metabolite_base.R")
 
 excluded_lcds <-
   c(
@@ -33,27 +34,39 @@ sample_df <-
   ungroup() %>%
   mutate(cell_line = str_trim(cell_line))
 
-#Group sample df
+
+# Step 1: Compute grouped data
 grouped_df <- sample_df %>%
   filter(differentiation_process != "Pluri") %>%
-  group_by(metabolite,
-           experiment_id,
-           day,
-           differentiation_process,
-           cell_line) %>%
-  summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area)) %>%
+  group_by(metabolite, experiment_id, day, differentiation_process, cell_line) %>%
+  summarise(finalised_normalised_peak_area = mean(finalised_normalised_peak_area), .groups = "drop") %>%
   mutate(cell_line = factor(
     cell_line,
     levels = c("RCiB10", "L01", "CL01", "QH01", "Fresh Media")
-  )) %>%
+  ))
+
+# Step 2: Scale only Day 1 data within each lineage (differentiation process & cell_line)
+day1_scaled <- grouped_df %>%
+  filter(day == 1) %>%
+  group_by(metabolite, differentiation_process, cell_line) %>%  # Scale within lineage
+  mutate(scaled_peak_area = scale(finalised_normalised_peak_area)) %>%
   ungroup()
+
+# Step 3: Merge scaled Day 1 data back into the full dataset
+grouped_df <- grouped_df %>%
+  left_join(day1_scaled %>% select(metabolite, experiment_id, differentiation_process, cell_line, scaled_peak_area),
+            by = c("metabolite", "experiment_id", "differentiation_process", "cell_line")) %>%
+  mutate(finalised_normalised_peak_area = ifelse(day == 1, scaled_peak_area, finalised_normalised_peak_area)) %>%
+  select(-scaled_peak_area)  # Remove temporary column
+
+
 
 
 
 #Filter grouped df and create final df for plotting
 s_df <- grouped_df %>%
-  filter(metabolite != "2-Isopropylmalic acid") %>%
-  filter(cell_line != "Fresh Media")
+  filter(!metabolite == "2-Isopropylmalic acid") %>%
+  filter(!cell_line == "Fresh Media")
 
 
 #Create fresh media dataframe
